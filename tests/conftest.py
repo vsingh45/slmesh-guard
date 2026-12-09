@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from guard.app import create_app
 from guard.config import Settings
+from guard.crypto import EnvWrapper, KeyVault, generate_master_key
 from guard.slmesh_client import LocalRulesBackend
 from guard.store import Store
 
@@ -55,13 +56,14 @@ def new_store() -> Store:
     return Store(f"{url}{'&' if '?' in url else '?'}options=-csearch_path%3D{schema}")
 
 
-def make_client(upstream: FakeUpstream, policy_path: str | None = None, backend=None, opt_in: bool = False, **settings):
+def make_client(upstream: FakeUpstream, policy_path: str | None = None, backend=None, opt_in: bool = False, vault=None, **settings):
     store = new_store()
     policy = (ROOT / policy_path).read_text() if policy_path else ""
     tid = store.create_tenant("Test", policy, training_opt_in=opt_in)
     key = store.create_api_key(tid)
     app = create_app(Settings(db_path=":memory:", admin_token="admin-secret", **settings), backend=backend or LocalRulesBackend(),
-                     upstream_client=httpx.AsyncClient(transport=httpx.MockTransport(upstream.handler)), store=store)
+                     upstream_client=httpx.AsyncClient(transport=httpx.MockTransport(upstream.handler)), store=store,
+                     vault=vault or KeyVault(EnvWrapper(generate_master_key())))
     client = TestClient(app)
     client.headers.update({"Authorization": f"Bearer {key}", "X-Upstream-Authorization": "Bearer sk-provider-test"})
     return client, store, tid

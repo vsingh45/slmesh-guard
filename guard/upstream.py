@@ -11,15 +11,18 @@ from .auth import Tenant
 _PASS_HEADERS = {"anthropic-version", "anthropic-beta", "openai-organization", "openai-project"}
 
 
-def provider_key(request: Request, tenant: Tenant, provider: str) -> str:
-    """Bring-your-own-key: X-Upstream-Authorization header first, else the tenant's env var."""
+def provider_key(request: Request, tenant: Tenant, provider: str, stored: str | None = None) -> str:
+    """Which key to call the provider with, in order: the request's X-Upstream-Authorization header,
+    the tenant's encrypted stored key, then the tenant's environment variable (legacy)."""
     given = request.headers.get("x-upstream-authorization", "")
     if given:
         return given[7:].strip() if given.lower().startswith("bearer ") else given.strip()
+    if stored:
+        return stored
     env_name = tenant.openai_key_env if provider == "openai" else tenant.anthropic_key_env
     key = os.environ.get(env_name or "", "")
     if not key:
-        raise HTTPException(400, f"no {provider} key: send X-Upstream-Authorization or set one for this tenant")
+        raise HTTPException(400, f"no {provider} key: store one in Setup, or send X-Upstream-Authorization")
     return key
 
 

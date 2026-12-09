@@ -3,6 +3,8 @@
     python -m guard.admin create-tenant "Acme Support" --policy policies/example-acme.yaml --openai-key-env ACME_OPENAI_KEY
     python -m guard.admin new-key ten_1234
     python -m guard.admin revoke-key sg_AbCdEfG
+    python -m guard.admin gen-master-key          # prints a new GUARD_MASTER_KEY
+    python -m guard.admin rotate-master-key
 """
 from __future__ import annotations
 
@@ -27,7 +29,13 @@ def main() -> None:
     k.add_argument("tenant_id")
     r = sub.add_parser("revoke-key")
     r.add_argument("prefix")
+    sub.add_parser("gen-master-key")
+    sub.add_parser("rotate-master-key")
     a = p.parse_args()
+    if a.cmd == "gen-master-key":
+        from .crypto import generate_master_key
+        print(generate_master_key())
+        return
 
     store = Store(Settings.from_env().db_path)
     if a.cmd == "create-tenant":
@@ -38,6 +46,14 @@ def main() -> None:
         print(f"tenant_id: {tid}\napi_key:   {store.create_api_key(tid)}   (shown once, store it safely)")
     elif a.cmd == "new-key":
         print(store.create_api_key(a.tenant_id))
+    elif a.cmd == "rotate-master-key":
+        # Put the new key in GUARD_MASTER_KEY and the old one in GUARD_MASTER_KEY_OLD, then run this once.
+        from .crypto import KeyVault
+        vault = KeyVault.from_env()
+        rows = store.all_provider_key_rows()
+        for r in rows:
+            store.set_wrapped_key(r["tenant_id"], r["provider"], vault.rewrap(r["wrapped_key"]))
+        print(f"re-wrapped {len(rows)} key(s); you can now remove GUARD_MASTER_KEY_OLD")
     else:
         store.revoke_key(a.prefix)
         print("revoked")

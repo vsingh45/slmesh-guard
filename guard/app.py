@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from .adapters import anthropic_format, openai_format
 from .auth import RateLimiter, Tenant, bearer, load_tenant, require_admin
 from .config import Settings
+from .crypto import CryptoError, KeyVault, NotConfigured, Sealed
 from .models import Action, Stage, ToolInfo
 from .pipeline import Guard, RequestContext, summarize
 from . import demo as demo_mod
@@ -55,6 +56,10 @@ class ProposalEdit(BaseModel):
     suggested_rule: str | None = None
 
 
+class ProviderKeyIn(BaseModel):
+    key: str
+
+
 class Question(BaseModel):
     question: str
 
@@ -70,7 +75,8 @@ class DirectCheck(BaseModel):
 
 
 def create_app(settings: Settings | None = None, backend: GuardBackend | None = None,
-               upstream_client: httpx.AsyncClient | None = None, store: Store | None = None) -> FastAPI:
+               upstream_client: httpx.AsyncClient | None = None, store: Store | None = None,
+               vault: KeyVault | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     store = store or Store(settings.db_path)
     http = upstream_client or httpx.AsyncClient()
@@ -78,6 +84,7 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
         backend = SLMeshHTTPClient(settings.slmesh_url, settings.slmesh_token) if settings.slmesh_url else LocalRulesBackend()
     guard = Guard(backend, store)
     limiter = RateLimiter(settings.redis_url)
+    vault = vault or KeyVault.from_env()
     app = FastAPI(title="SLMesh Guard", version="0.1.0")
     app.state.store = store
 
@@ -91,6 +98,15 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
         approved = [h.strip() for h in request.headers.get("x-guard-approved-hold", "").split(",") if h.strip()]
         return RequestContext(tenant_id=t.id, request_id=new_id("req"), policy=t.policy,
                               agent=request.headers.get("x-guard-agent"), approved_holds=approved)
+
+    def stored_key(t: Tenant, provider: str) -> str | None:
+        row = store.get_provider_key_row(t.id, provider)
+        if not row:
+            return None
+        try:
+            return vault.open(Sealed(row["ciphertext"], row["wrapped_key"]), f"{t.id}:{provider}")
+        except CryptoError as e:
+            raise HTTPException(500, f"the stored {provider} key can't be decrypted ({e}); store it again") from e
 
     def headers_for(ctx: RequestContext) -> dict[str, str]:
         return {"x-guard-request-id": ctx.request_id, "x-guard-action": ctx.worst.value}
@@ -123,7 +139,7 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
                 return JSONResponse({"error": {"type": "guard_blocked", "message": blocked}}, 403, headers=headers_for(ctx))
             data = openai_format.blocked_completion(body, blocked, ctx.request_id)
         else:
-            key = provider_key(request, t, "openai")
+            key = provider_key(request, t, "openai", None if request.headers.get("x-upstream-authorization") else stored_key(t, "openai"))
             if body.get("stream") and settings.stream_mode == "live":
                 up = await open_stream(http, f"{settings.openai_base_url}/v1/chat/completions", body,
                                        upstream_headers(request, "openai", key), settings.upstream_timeout_s)
@@ -150,7 +166,7 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
                                     headers=headers_for(ctx))
             data = anthropic_format.blocked_message(body, blocked, ctx.request_id)
         else:
-            key = provider_key(request, t, "anthropic")
+            key = provider_key(request, t, "anthropic", None if request.headers.get("x-upstream-authorization") else stored_key(t, "anthropic"))
             if body.get("stream") and settings.stream_mode == "live":
                 up = await open_stream(http, f"{settings.anthropic_base_url}/v1/messages", body,
                                        upstream_headers(request, "anthropic", key), settings.upstream_timeout_s)
@@ -431,6 +447,35 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
     async def ask_examples(request: Request):
         tenant_of(request)
         return ask_agent.EXAMPLES
+
+    # ---- model provider keys (encrypted at rest) -----------------------------------------
+
+    @app.get("/v1/provider-keys")
+    async def provider_keys(request: Request):
+        t = tenant_of(request)
+        stored = {r["provider"]: r for r in store.list_provider_keys(t.id)}
+        return {"encryption_configured": vault.configured,
+                "keys": [{"provider": p, "stored": p in stored, "last4": stored[p]["last4"] if p in stored else None,
+                          "saved_at": stored[p]["created_at"] if p in stored else None} for p in ("openai", "anthropic")]}
+
+    @app.put("/v1/provider-keys/{provider}")
+    async def put_provider_key(request: Request, provider: Literal["openai", "anthropic"], body: ProviderKeyIn):
+        t = tenant_of(request)
+        key = body.key.strip()
+        if len(key) < 8 or any(c.isspace() for c in key):
+            raise HTTPException(422, "that doesn't look like an API key")
+        try:
+            sealed = vault.seal(key, f"{t.id}:{provider}")
+        except NotConfigured as e:
+            raise HTTPException(503, str(e)) from e
+        store.put_provider_key(t.id, provider, sealed.ciphertext, sealed.wrapped_key, key[-4:], request.headers.get("x-guard-user"))
+        return {"provider": provider, "stored": True, "last4": key[-4:]}
+
+    @app.delete("/v1/provider-keys/{provider}")
+    async def delete_provider_key(request: Request, provider: Literal["openai", "anthropic"]):
+        if not store.delete_provider_key(tenant_of(request).id, provider):
+            raise HTTPException(404, "no stored key for that provider")
+        return {"provider": provider, "stored": False}
 
     # ---- admin ---------------------------------------------------------------
 

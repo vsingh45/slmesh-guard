@@ -387,3 +387,26 @@ class Store:
     def finish_job(self, job_id: str, result: dict[str, Any] | None, error: str | None = None) -> None:
         self._exec("UPDATE jobs SET status=?, result=?, error=?, finished_at=? WHERE id=?",
                    ("failed" if error else "done", json.dumps(result) if result is not None else None, error, now(), job_id))
+
+    # ---- provider keys (stored encrypted; see guard/crypto.py) ------------------------
+
+    def put_provider_key(self, tenant_id: str, provider: str, ciphertext: str, wrapped_key: str, last4: str,
+                         by: str | None = None) -> None:
+        self._exec("DELETE FROM provider_keys WHERE tenant_id=? AND provider=?", (tenant_id, provider))
+        self._exec("INSERT INTO provider_keys (tenant_id,provider,ciphertext,wrapped_key,last4,created_at,created_by)"
+                   " VALUES (?,?,?,?,?,?,?)", (tenant_id, provider, ciphertext, wrapped_key, last4, now(), by))
+
+    def get_provider_key_row(self, tenant_id: str, provider: str) -> dict[str, Any] | None:
+        return self._one("SELECT * FROM provider_keys WHERE tenant_id=? AND provider=?", (tenant_id, provider))
+
+    def list_provider_keys(self, tenant_id: str) -> list[dict[str, Any]]:
+        return self._all("SELECT provider, last4, created_at, created_by FROM provider_keys WHERE tenant_id=? ORDER BY provider", (tenant_id,))
+
+    def delete_provider_key(self, tenant_id: str, provider: str) -> bool:
+        return self._exec("DELETE FROM provider_keys WHERE tenant_id=? AND provider=?", (tenant_id, provider)).rowcount == 1
+
+    def all_provider_key_rows(self) -> list[dict[str, Any]]:
+        return self._all("SELECT tenant_id, provider, wrapped_key FROM provider_keys")
+
+    def set_wrapped_key(self, tenant_id: str, provider: str, wrapped_key: str) -> None:
+        self._exec("UPDATE provider_keys SET wrapped_key=? WHERE tenant_id=? AND provider=?", (wrapped_key, tenant_id, provider))
