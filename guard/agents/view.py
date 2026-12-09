@@ -9,7 +9,7 @@ from ..store import Store
 
 class AgentView:
     ALLOWED = ("tenant_ids", "policy_yaml", "events_since", "list_requests", "request_events", "list_holds",
-               "list_proposals", "add_proposal", "get_event", "list_labels")
+               "list_proposals", "add_proposal", "get_event", "list_labels", "stats")
 
     def __init__(self, store: Store) -> None:
         self._s = store
@@ -36,6 +36,9 @@ class AgentView:
 
     def get_event(self, tenant_id: str, event_id: str) -> dict[str, Any] | None:
         return self._s.get_event(tenant_id, event_id)
+
+    def stats(self, tenant_id: str, hours: int) -> dict[str, Any]:
+        return self._s.stats(tenant_id, hours)
 
     def list_holds(self, tenant_id: str, status: str = "pending") -> list[dict[str, Any]]:
         return self._s.list_holds(tenant_id, status)

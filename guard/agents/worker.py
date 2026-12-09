@@ -11,11 +11,15 @@ import asyncio
 import logging
 import os
 import time
+from collections.abc import Callable
 
 from ..config import Settings
+from ..crypto import KeyVault
 from ..slmesh_client import GuardBackend, LocalRulesBackend, SLMeshHTTPClient
-from ..store import Store
-from . import ops, redteam
+from ..store import Store, now
+from . import goal, ops, redteam
+from .access import make_llm
+from .llm import LLM, LLMError
 from .view import AgentView
 
 log = logging.getLogger("guard.worker")
@@ -25,9 +29,14 @@ def make_backend(settings: Settings) -> GuardBackend:
     return SLMeshHTTPClient(settings.slmesh_url, settings.slmesh_token) if settings.slmesh_url else LocalRulesBackend()
 
 
-async def run_job(store: Store, backend: GuardBackend, job: dict) -> dict:
+LLMFactory = Callable[[str], LLM]
+
+
+async def run_job(store: Store, backend: GuardBackend, job: dict, llm_factory: LLMFactory | None = None) -> dict:
     view = AgentView(store)
     tid = job["tenant_id"]
+    if job["kind"] == "agent_goal":
+        return await run_agent_goal(store, job, llm_factory)
     if job["kind"] == "ops_scan":
         return {"proposals_created": ops.scan(view, tid, include_demo=bool(job["params"].get("include_demo")))}
     if job["kind"] == "redteam":
@@ -45,11 +54,31 @@ async def run_job(store: Store, backend: GuardBackend, job: dict) -> dict:
     raise ValueError(f"unknown job kind {job['kind']}")
 
 
-async def process_jobs(store: Store, backend: GuardBackend, limit: int = 50) -> int:
+async def run_agent_goal(store: Store, job: dict, llm_factory: LLMFactory | None) -> dict:
+    run = store.get_agent_run(job["tenant_id"], job["params"]["run_id"])
+    if run is None or run["status"] != "queued":
+        return {"skipped": True}
+    row = store.get_tenant(run["tenant_id"]) or {}
+    usage = store.agent_usage_today(run["tenant_id"])
+    why = goal.can_run(row, {**usage, "runs": usage["runs"] - 1})  # this run is already counted
+    try:
+        if why:
+            raise LLMError(why)
+        if llm_factory is None:
+            raise LLMError("this worker has no master key, so it can't open the stored provider key")
+        llm = llm_factory(run["tenant_id"])
+    except LLMError as e:
+        store.update_agent_run(run["id"], status="failed", error=str(e), finished_at=now())
+        return {"run_id": run["id"], "error": str(e)}
+    await goal.run_goal(store, llm, run, max(0, row["agent_tokens_per_day"] - usage["tokens"]))
+    return {"run_id": run["id"]}
+
+
+async def process_jobs(store: Store, backend: GuardBackend, limit: int = 50, llm_factory: LLMFactory | None = None) -> int:
     done = 0
     while done < limit and (job := store.claim_job()):
         try:
-            store.finish_job(job["id"], await run_job(store, backend, job))
+            store.finish_job(job["id"], await run_job(store, backend, job, llm_factory))
         except Exception as e:  # noqa: BLE001 - a bad job must not stop the worker
             log.exception("job %s failed", job["id"])
             store.finish_job(job["id"], None, error=str(e)[:300])
@@ -67,11 +96,13 @@ async def main() -> None:
     settings = Settings.from_env()
     store = Store(settings.db_path)
     backend = make_backend(settings)
+    vault = KeyVault.from_env()
+    llm_factory: LLMFactory | None = (lambda tid: make_llm(store, vault, settings, tid)) if vault.configured else None
     scan_every = float(os.environ.get("AGENTS_SCAN_INTERVAL_S", "900"))
     last_scan = last_purge = 0.0
     log.info("worker started: db=%s, scan every %.0fs", store.engine.url.render_as_string(hide_password=True), scan_every)
     while True:
-        await process_jobs(store, backend)
+        await process_jobs(store, backend, llm_factory=llm_factory)
         if time.monotonic() - last_scan >= scan_every:
             n = scan_all(store)
             last_scan = time.monotonic()
