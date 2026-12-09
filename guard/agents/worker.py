@@ -68,7 +68,7 @@ async def main() -> None:
     store = Store(settings.db_path)
     backend = make_backend(settings)
     scan_every = float(os.environ.get("AGENTS_SCAN_INTERVAL_S", "900"))
-    last_scan = 0.0
+    last_scan = last_purge = 0.0
     log.info("worker started: db=%s, scan every %.0fs", store.engine.url.render_as_string(hide_password=True), scan_every)
     while True:
         await process_jobs(store, backend)
@@ -77,6 +77,11 @@ async def main() -> None:
             last_scan = time.monotonic()
             if n:
                 log.info("ops scan posted %d proposals", n)
+        if time.monotonic() - last_purge >= 3600:
+            last_purge = time.monotonic()
+            purged = store.purge_all()
+            if any(purged.values()):
+                log.info("retention purge removed %s", {k: v for k, v in purged.items() if v})
         await asyncio.sleep(2)
 
 

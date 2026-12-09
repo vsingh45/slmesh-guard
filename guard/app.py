@@ -93,6 +93,16 @@ class RoleIn(BaseModel):
     role: Role
 
 
+class DataSettingsIn(BaseModel):
+    training_opt_in: bool | None = None
+    retention_days: int | None = None
+
+
+class DeleteDataIn(BaseModel):
+    confirm: str                      # must equal the workspace name
+    everything: bool = False          # also keys, members, policy and the workspace itself
+
+
 class Question(BaseModel):
     question: str
 
@@ -646,6 +656,37 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
     @app.get("/v1/audit")
     async def audit_log(request: Request, limit: int = 100, action: str | None = None):
         return store.list_audit(tenant_of(request, "owner").id, limit, action)
+
+    # ---- data controls (Phase 4.17) -----------------------------------------------------
+
+    @app.get("/v1/data")
+    async def data_settings(request: Request):
+        t = tenant_of(request, "owner")
+        row = store.get_tenant(t.id)
+        return {"training_opt_in": bool(row["training_opt_in"]), "retention_days": row["retention_days"], "counts": store.data_counts(t.id),
+                "retention_note": "Older events, decided holds and proposals, finished jobs and unapproved labels are deleted daily. "
+                                  "Pending holds and proposals stay until decided. Approved labels stay only if training is on. "
+                                  "The audit log is kept for 365 days."}
+
+    @app.put("/v1/data")
+    async def put_data_settings(request: Request, body: DataSettingsIn):
+        t = tenant_of(request, "owner")
+        if body.retention_days is not None and not 1 <= body.retention_days <= 3650:
+            raise HTTPException(422, "retention must be between 1 and 3650 days")
+        store.set_data_settings(t.id, body.training_opt_in, body.retention_days)
+        audit(t, "data.settings", training_opt_in=body.training_opt_in, retention_days=body.retention_days)
+        return await data_settings(request)
+
+    @app.delete("/v1/data")
+    async def delete_my_data(request: Request, body: DeleteDataIn):
+        t = tenant_of(request, "owner")
+        if body.confirm.strip() != t.name:
+            raise HTTPException(422, f"type the workspace name ({t.name}) to confirm; this can't be undone")
+        counts = store.delete_tenant_data(t.id, body.everything)
+        if not body.everything:
+            audit(t, "data.delete", detail_counts=counts)
+        return {"deleted": counts, "workspace_removed": body.everything,
+                "note": "Labels already exported for training can't be recalled; ask support to remove them from a trained model's data."}
 
     # ---- admin ---------------------------------------------------------------
 

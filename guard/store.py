@@ -134,7 +134,7 @@ class Store:
                       anthropic_key_env: str | None = None, training_opt_in: bool = False,
                       tenant_id: str | None = None) -> str:
         tid = tenant_id or new_id("ten")
-        self._exec("INSERT INTO tenants VALUES (?,?,?,?,?,?,?)",
+        self._exec("INSERT INTO tenants (id,name,policy_yaml,openai_key_env,anthropic_key_env,training_opt_in,created_at) VALUES (?,?,?,?,?,?,?)",
                    (tid, name, policy_yaml, openai_key_env, anthropic_key_env, int(training_opt_in), now()))
         return tid
 
@@ -146,7 +146,7 @@ class Store:
 
     def create_api_key(self, tenant_id: str) -> str:
         key = "sg_" + secrets.token_urlsafe(24)
-        self._exec("INSERT INTO api_keys VALUES (?,?,?,?,0)", (hash_key(key), tenant_id, key[:10], now()))
+        self._exec("INSERT INTO api_keys (key_hash,tenant_id,prefix,created_at,revoked) VALUES (?,?,?,?,0)", (hash_key(key), tenant_id, key[:10], now()))
         return key
 
     def tenant_for_key(self, key: str) -> dict[str, Any] | None:
@@ -304,7 +304,7 @@ class Store:
         return row["count"] if row else 0
 
     def record_escalation(self, tenant_id: str) -> None:
-        self._exec("INSERT INTO escalations VALUES (?,?,1) ON CONFLICT(tenant_id, day) DO UPDATE SET count=escalations.count+1",
+        self._exec("INSERT INTO escalations (tenant_id,day,count) VALUES (?,?,1) ON CONFLICT(tenant_id, day) DO UPDATE SET count=escalations.count+1",
                    (tenant_id, now()[:10]))
 
     # ---- agent inbox and background jobs (Phase 3) -------------------------------
@@ -483,3 +483,59 @@ class Store:
         for r in rows:
             r["detail"] = json.loads(r["detail"] or "{}")
         return rows
+
+    # ---- data controls (Phase 4.17) -------------------------------------------------------
+
+    AUDIT_KEEP_DAYS = 365
+
+    def set_data_settings(self, tenant_id: str, training_opt_in: bool | None = None, retention_days: int | None = None) -> None:
+        if training_opt_in is not None:
+            self._exec("UPDATE tenants SET training_opt_in=? WHERE id=?", (int(training_opt_in), tenant_id))
+        if retention_days is not None:
+            self._exec("UPDATE tenants SET retention_days=? WHERE id=?", (retention_days, tenant_id))
+
+    def data_counts(self, tenant_id: str) -> dict[str, int]:
+        out = {}
+        for t in ("events", "holds", "labels", "proposals", "jobs"):
+            out[t] = self._one(f"SELECT COUNT(*) AS n FROM {t} WHERE tenant_id=?", (tenant_id,))["n"]
+        out["approved_labels"] = self._one("SELECT COUNT(*) AS n FROM labels WHERE tenant_id=? AND status='approved'", (tenant_id,))["n"]
+        return out
+
+    def purge_expired(self, tenant_id: str, days: int) -> dict[str, int]:
+        """Delete what is older than the retention window. Pending holds and proposals stay until someone decides them,
+        and approved labels of a workspace that opted in to training stay (they are an explicit contribution)."""
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+        opted = bool((self.get_tenant(tenant_id) or {}).get("training_opt_in"))
+        n = {
+            "events": self._exec("DELETE FROM events WHERE tenant_id=? AND created_at<?", (tenant_id, cutoff)).rowcount,
+            "holds": self._exec("DELETE FROM holds WHERE tenant_id=? AND created_at<? AND status<>'pending'", (tenant_id, cutoff)).rowcount,
+            "proposals": self._exec("DELETE FROM proposals WHERE tenant_id=? AND created_at<? AND status<>'pending'", (tenant_id, cutoff)).rowcount,
+            "jobs": self._exec("DELETE FROM jobs WHERE tenant_id=? AND created_at<? AND status IN ('done','failed')", (tenant_id, cutoff)).rowcount,
+            "labels": self._exec("DELETE FROM labels WHERE tenant_id=? AND created_at<?" + ("" if not opted else " AND status<>'approved'"), (tenant_id, cutoff)).rowcount,
+        }
+        n["escalations"] = self._exec("DELETE FROM escalations WHERE tenant_id=? AND day<?", (tenant_id, cutoff[:10])).rowcount
+        keep = (datetime.now(timezone.utc) - timedelta(days=self.AUDIT_KEEP_DAYS)).isoformat(timespec="seconds")
+        n["audit"] = self._exec("DELETE FROM audit_log WHERE tenant_id=? AND at<?", (tenant_id, keep)).rowcount
+        self._exec("DELETE FROM sessions WHERE expires_at<?", (now(),))
+        return n
+
+    def purge_all(self) -> dict[str, int]:
+        total: dict[str, int] = {}
+        for t in self._all("SELECT id, retention_days FROM tenants"):
+            for k, v in self.purge_expired(t["id"], t["retention_days"] or 90).items():
+                total[k] = total.get(k, 0) + v
+        return total
+
+    def delete_tenant_data(self, tenant_id: str, everything: bool = False) -> dict[str, int]:
+        """The customer's right to be forgotten. `everything` also removes keys, members, policy and the workspace itself."""
+        n = {t: self._exec(f"DELETE FROM {t} WHERE tenant_id=?", (tenant_id,)).rowcount
+             for t in ("events", "holds", "labels", "proposals", "jobs", "escalations")}
+        if everything:
+            n["provider_keys"] = self._exec("DELETE FROM provider_keys WHERE tenant_id=?", (tenant_id,)).rowcount
+            n["api_keys"] = self._exec("DELETE FROM api_keys WHERE tenant_id=?", (tenant_id,)).rowcount
+            self._exec("DELETE FROM sessions WHERE tenant_id=?", (tenant_id,))
+            n["members"] = self._exec("DELETE FROM memberships WHERE tenant_id=?", (tenant_id,)).rowcount
+            self._exec("DELETE FROM users WHERE id NOT IN (SELECT user_id FROM memberships)")
+            self._exec("DELETE FROM audit_log WHERE tenant_id=?", (tenant_id,))
+            n["workspace"] = self._exec("DELETE FROM tenants WHERE id=?", (tenant_id,)).rowcount
+        return n
