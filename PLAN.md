@@ -142,7 +142,7 @@ Hard rules (unchanged from the brief): agents run in the worker process through 
 
 Build order: (a) proposal model + goal runner with read-only tools, (b) Today briefing, (c) goal box UI, (d) contextual helpers, (e) run log and caps. Estimate: one phase, about the size of Phase 3, plus tests for every tool the agent can call and for "agent cannot write".
 
-**Decision needed (paid service):** real planning needs an LLM. Phase 3 Ask is template-based and cannot do open goals. Options: (A) workspace's own provider key via the existing encrypted key store, so each customer pays for their own runs; (B) one Anthropic key owned by you for the product; (C) stay template-only and add more templates (cheap, limited). Recommendation: A, default off, with the daily cap.
+**Decided 2026-12-09: option A (workspace's own key), default off, daily cap. Not started until you say go.** Original options: real planning needs an LLM. Phase 3 Ask is template-based and cannot do open goals. Options: (A) workspace's own provider key via the existing encrypted key store, so each customer pays for their own runs; (B) one Anthropic key owned by you for the product; (C) stay template-only and add more templates (cheap, limited). Recommendation: A, default off, with the daily cap.
 
 ## 4. Open questions (need your answer before the phase that depends on them)
 
