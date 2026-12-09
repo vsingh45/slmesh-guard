@@ -37,6 +37,15 @@ CREATE TABLE IF NOT EXISTS labels (
   id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, event_id TEXT NOT NULL, stage TEXT NOT NULL,
   check_name TEXT, text TEXT NOT NULL, label TEXT NOT NULL, source TEXT NOT NULL,
   status TEXT NOT NULL, reviewed_by TEXT, created_at TEXT NOT NULL, reviewed_at TEXT);
+CREATE TABLE IF NOT EXISTS proposals (
+  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL,
+  body TEXT NOT NULL, dedupe_key TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+  edited INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, decided_at TEXT, decided_by TEXT,
+  UNIQUE (tenant_id, dedupe_key));
+CREATE TABLE IF NOT EXISTS jobs (
+  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued',
+  params TEXT NOT NULL DEFAULT '{}', result TEXT, error TEXT, created_at TEXT NOT NULL,
+  started_at TEXT, finished_at TEXT);
 CREATE TABLE IF NOT EXISTS escalations (
   tenant_id TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (tenant_id, day));
 """
@@ -277,3 +286,85 @@ class Store:
     def record_escalation(self, tenant_id: str) -> None:
         self._exec("INSERT INTO escalations VALUES (?,?,1) ON CONFLICT(tenant_id, day) DO UPDATE SET count=count+1",
                    (tenant_id, now()[:10]))
+
+    # ---- agent inbox and background jobs (Phase 3) -------------------------------
+
+    def tenant_ids(self) -> list[str]:
+        return [r["id"] for r in self._all("SELECT id FROM tenants ORDER BY created_at")]
+
+    def add_proposal(self, tenant_id: str, kind: str, title: str, summary: str, body: dict[str, Any],
+                     dedupe_key: str) -> str | None:
+        """Insert a pending proposal. Returns None if the same proposal was already made (any status)."""
+        pid = new_id("prop")
+        cur = self._exec("INSERT OR IGNORE INTO proposals (id,tenant_id,kind,title,summary,body,dedupe_key,created_at)"
+                         " VALUES (?,?,?,?,?,?,?,?)", (pid, tenant_id, kind, title, summary, json.dumps(body), dedupe_key, now()))
+        return pid if cur.rowcount == 1 else None
+
+    @staticmethod
+    def _proposal_out(r: dict[str, Any]) -> dict[str, Any]:
+        r["body"] = json.loads(r["body"])
+        r["edited"] = bool(r["edited"])
+        return r
+
+    def list_proposals(self, tenant_id: str, status: str | None = "pending") -> list[dict[str, Any]]:
+        sql, args = "SELECT * FROM proposals WHERE tenant_id=?", [tenant_id]
+        if status:
+            sql += " AND status=?"
+            args.append(status)
+        return [self._proposal_out(r) for r in self._all(sql + " ORDER BY created_at DESC, rowid DESC", tuple(args))]
+
+    def get_proposal(self, tenant_id: str, proposal_id: str) -> dict[str, Any] | None:
+        r = self._one("SELECT * FROM proposals WHERE id=? AND tenant_id=?", (proposal_id, tenant_id))
+        return self._proposal_out(r) if r else None
+
+    def edit_proposal(self, tenant_id: str, proposal_id: str, title: str | None, summary: str | None,
+                      body: dict[str, Any] | None) -> bool:
+        cur_row = self.get_proposal(tenant_id, proposal_id)
+        if not cur_row or cur_row["status"] != "pending":
+            return False
+        new_body = {**cur_row["body"], **(body or {})}
+        self._exec("UPDATE proposals SET title=?, summary=?, body=?, edited=1 WHERE id=?",
+                   (title or cur_row["title"], summary or cur_row["summary"], json.dumps(new_body), proposal_id))
+        return True
+
+    def decide_proposal(self, tenant_id: str, proposal_id: str, status: str, by: str) -> bool:
+        cur = self._exec("UPDATE proposals SET status=?, decided_at=?, decided_by=? WHERE id=? AND tenant_id=? AND status='pending'",
+                         (status, now(), by, proposal_id, tenant_id))
+        return cur.rowcount == 1
+
+    def add_job(self, tenant_id: str, kind: str, params: dict[str, Any] | None = None) -> str:
+        jid = new_id("job")
+        self._exec("INSERT INTO jobs (id,tenant_id,kind,params,created_at) VALUES (?,?,?,?,?)",
+                   (jid, tenant_id, kind, json.dumps(params or {}), now()))
+        return jid
+
+    @staticmethod
+    def _job_out(r: dict[str, Any]) -> dict[str, Any]:
+        r["params"] = json.loads(r["params"] or "{}")
+        r["result"] = json.loads(r["result"]) if r["result"] else None
+        return r
+
+    def get_job(self, tenant_id: str, job_id: str) -> dict[str, Any] | None:
+        r = self._one("SELECT * FROM jobs WHERE id=? AND tenant_id=?", (job_id, tenant_id))
+        return self._job_out(r) if r else None
+
+    def list_jobs(self, tenant_id: str, kind: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
+        sql, args = "SELECT * FROM jobs WHERE tenant_id=?", [tenant_id]
+        if kind:
+            sql += " AND kind=?"
+            args.append(kind)
+        return [self._job_out(r) for r in self._all(sql + " ORDER BY created_at DESC, rowid DESC LIMIT ?", (*args, limit))]
+
+    def claim_job(self) -> dict[str, Any] | None:
+        """Take the oldest queued job (one worker at a time per job)."""
+        with self._lock:
+            row = self._db.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY created_at, rowid LIMIT 1").fetchone()
+            if not row:
+                return None
+            cur = self._db.execute("UPDATE jobs SET status='running', started_at=? WHERE id=? AND status='queued'", (now(), row["id"]))
+            self._db.commit()
+            return self._job_out(dict(row)) if cur.rowcount == 1 else None
+
+    def finish_job(self, job_id: str, result: dict[str, Any] | None, error: str | None = None) -> None:
+        self._exec("UPDATE jobs SET status=?, result=?, error=?, finished_at=? WHERE id=?",
+                   ("failed" if error else "done", json.dumps(result) if result is not None else None, error, now(), job_id))

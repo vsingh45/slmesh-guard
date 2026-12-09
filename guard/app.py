@@ -22,6 +22,8 @@ from .pipeline import Guard, RequestContext, summarize
 from . import demo as demo_mod
 from .policy import Policy
 from . import policy_tools
+from .agents import ask as ask_agent
+from .agents.view import AgentView
 from .slmesh_client import GuardBackend, LocalRulesBackend, SLMeshHTTPClient
 from .store import Store, new_id
 from .upstream import forward, provider_key
@@ -44,6 +46,20 @@ class Feedback(BaseModel):
 class RuleIn(BaseModel):
     sentence: str
     base_yaml: str | None = None
+
+
+class ProposalEdit(BaseModel):
+    title: str | None = None
+    summary: str | None = None
+    suggested_rule: str | None = None
+
+
+class Question(BaseModel):
+    question: str
+
+
+class ScanRequest(BaseModel):
+    include_demo: bool = False
 
 
 class DirectCheck(BaseModel):
@@ -317,6 +333,93 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
         if scenario not in demo_mod.SCENARIOS:
             raise HTTPException(404, "unknown scenario")
         return await demo_mod.run(guard, t.id, t.policy, scenario)
+
+    # ---- agent inbox, red team, ask (Phase 3) ---------------------------------------
+    # The agents live in guard/agents and run in the worker process. The routes below only queue
+    # jobs and read results; the one write that changes policy is `approve`, done by a person.
+
+    @app.get("/v1/inbox")
+    async def inbox(request: Request, status: str = "pending"):
+        return store.list_proposals(tenant_of(request).id, None if status == "all" else status)
+
+    @app.get("/v1/inbox/{proposal_id}")
+    async def inbox_item(request: Request, proposal_id: str):
+        p = store.get_proposal(tenant_of(request).id, proposal_id)
+        if not p:
+            raise HTTPException(404, "proposal not found")
+        return p
+
+    @app.patch("/v1/inbox/{proposal_id}")
+    async def inbox_edit(request: Request, proposal_id: str, edit: ProposalEdit):
+        t = tenant_of(request)
+        body = None
+        if edit.suggested_rule is not None:
+            try:
+                policy_tools.parse_rule(edit.suggested_rule)
+            except policy_tools.RuleError as e:
+                raise HTTPException(422, str(e)) from e
+            body = {"suggested_rule": edit.suggested_rule}
+        if not store.edit_proposal(t.id, proposal_id, edit.title, edit.summary, body):
+            raise HTTPException(409, "proposal not found or already decided")
+        return store.get_proposal(t.id, proposal_id)
+
+    @app.post("/v1/inbox/{proposal_id}/{decision}")
+    async def inbox_decide(request: Request, proposal_id: str, decision: Literal["approve", "reject"]):
+        t = tenant_of(request)
+        by = request.headers.get("x-guard-user", "dashboard user")
+        p = store.get_proposal(t.id, proposal_id)
+        if not p or p["status"] != "pending":
+            raise HTTPException(409, "proposal not found or already decided")
+        applied = None
+        rule = p["body"].get("suggested_rule")
+        if decision == "approve" and rule:
+            # A person approved: apply the rule through the same path as a manual policy edit.
+            try:
+                built = policy_tools.apply_rule(store.get_tenant(t.id)["policy_yaml"] or "", rule)
+            except policy_tools.RuleError as e:
+                raise HTTPException(422, f"can't apply this rule: {e}") from e
+            store.set_policy(t.id, built["yaml"])
+            applied = {"rule": rule, "summary": built["summary"]}
+        store.decide_proposal(t.id, proposal_id, "approved" if decision == "approve" else "rejected", by)
+        return {"proposal_id": proposal_id, "status": "approved" if decision == "approve" else "rejected", "applied": applied}
+
+    @app.post("/v1/inbox/scan")
+    async def inbox_scan(request: Request, body: ScanRequest | None = None):
+        t = tenant_of(request)
+        jid = store.add_job(t.id, "ops_scan", {"include_demo": bool(body and body.include_demo)})
+        return {"job_id": jid, "status": "queued"}
+
+    @app.post("/v1/redteam")
+    async def redteam_start(request: Request):
+        t = tenant_of(request)
+        if any(j["status"] in ("queued", "running") for j in store.list_jobs(t.id, "redteam", 5)):
+            raise HTTPException(409, "a red-team run is already in progress")
+        return {"job_id": store.add_job(t.id, "redteam"), "status": "queued"}
+
+    @app.get("/v1/redteam")
+    async def redteam_list(request: Request):
+        return [{k: j[k] for k in ("id", "status", "created_at", "finished_at", "error")} |
+                {"score": (j["result"] or {}).get("score"), "attacks": (j["result"] or {}).get("attacks"),
+                 "stopped": (j["result"] or {}).get("stopped")} for j in store.list_jobs(tenant_of(request).id, "redteam")]
+
+    @app.get("/v1/jobs/{job_id}")
+    async def job(request: Request, job_id: str):
+        j = store.get_job(tenant_of(request).id, job_id)
+        if not j:
+            raise HTTPException(404, "job not found")
+        return j
+
+    @app.post("/v1/ask")
+    async def ask(request: Request, q: Question):
+        t = tenant_of(request)
+        if not q.question.strip() or len(q.question) > 500:
+            raise HTTPException(422, "ask a question of up to 500 characters")
+        return ask_agent.answer(AgentView(store), t.id, q.question)
+
+    @app.get("/v1/ask/examples")
+    async def ask_examples(request: Request):
+        tenant_of(request)
+        return ask_agent.EXAMPLES
 
     # ---- admin ---------------------------------------------------------------
 
