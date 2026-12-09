@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { useAuth } from "../auth";
 import { ErrorNote } from "../components/Bits";
 import { ActionChip, NodeChip, STAGE_LABEL } from "../components/Chip";
 import { useLoad, when } from "../hooks";
@@ -47,6 +48,7 @@ function Scorecard({ r }: { r: RedTeamResult }) {
 }
 
 export function RedTeam() {
+  const { can } = useAuth();
   const runs = useLoad(() => api.redTeamRuns(), [], 0);
   const [jobId, setJobId] = useState<string | null>(null);
   const [job, setJob] = useState<Job<RedTeamResult> | null>(null);
@@ -80,7 +82,7 @@ export function RedTeam() {
       <div className="page-head"><h1>Attack my agent</h1><span className="muted small">A safe rehearsal against your own rules</span></div>
       <div className="card stack">
         <p>This sends 20 invented attacks and harmless requests through a private copy of your guard, using your real policy. No tool runs, no model is called and your live traffic and approvals are not touched.</p>
-        <div className="row"><button className="primary" onClick={start} disabled={running}>{running ? "Running…" : "Attack my agent"}</button>
+        <div className="row"><button className="primary" onClick={start} disabled={running || !can("reviewer")}>{running ? "Running…" : "Attack my agent"}</button>
           {running && <span role="status" className="muted small">Waiting for the background worker…</span>}</div>
       </div>
       <ErrorNote error={err ?? runs.error} />

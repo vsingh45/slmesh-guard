@@ -1,5 +1,8 @@
 import { Route, Routes } from "react-router-dom";
 import { useAuth } from "./auth";
+import { Audit } from "./pages/Audit";
+import { DataPrivacy } from "./pages/DataPrivacy";
+import { Team } from "./pages/Team";
 import { Layout } from "./components/Layout";
 import { Approvals } from "./pages/Approvals";
 import { Ask } from "./pages/Ask";
@@ -13,7 +16,8 @@ import { Setup } from "./pages/Setup";
 import { Trace } from "./pages/Trace";
 
 export function App() {
-  const { signedIn } = useAuth();
+  const { signedIn, ready } = useAuth();
+  if (!ready) return <main className="main"><p role="status" className="muted">Loading…</p></main>;
   if (!signedIn) return <Login />;
   return (
     <Routes>
@@ -28,6 +32,9 @@ export function App() {
         <Route path="labels" element={<Labels />} />
         <Route path="policies" element={<Policies />} />
         <Route path="setup" element={<Setup />} />
+        <Route path="team" element={<Team />} />
+        <Route path="audit" element={<Audit />} />
+        <Route path="data" element={<DataPrivacy />} />
         <Route path="*" element={<Overview />} />
       </Route>
     </Routes>

@@ -1,4 +1,4 @@
-import type { Answer, DemoInfo, Job, Proposal, RedTeamRun, DemoRun, GuardEvent, Hold, KeyRow, Label, ModelCard, Preview, Range, RequestRow, Stats, Validation } from "./types";
+import type { Answer, AuditRow, DataSettings, Me, Member, ProviderKeys, DemoInfo, Job, Proposal, RedTeamRun, DemoRun, GuardEvent, Hold, KeyRow, Label, ModelCard, Preview, Range, RequestRow, Stats, Validation } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -12,14 +12,16 @@ export const getKey = () => apiKey;
 export const setUnauthorizedHandler = (fn: Listener) => { onUnauthorized = fn; };
 
 async function call<T>(method: string, path: string, body?: unknown, raw = false): Promise<T> {
-  const headers: Record<string, string> = { Authorization: `Bearer ${apiKey ?? ""}`, "X-Guard-User": "dashboard" };
+  // Signed-in users carry an HttpOnly session cookie; the header below is the CSRF guard the gateway requires for it.
+  const headers: Record<string, string> = { "X-Requested-With": "guard-dashboard" };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
   let payload: BodyInit | undefined;
   if (body !== undefined) {
     payload = raw ? (body as string) : JSON.stringify(body);
     headers["Content-Type"] = raw ? "text/plain" : "application/json";
   }
-  const res = await fetch(path, { method, headers, body: payload });
-  if (res.status === 401) { onUnauthorized(); throw new ApiError(401, "Your API key was not accepted."); }
+  const res = await fetch(path, { method, headers, body: payload, credentials: "same-origin" });
+  if (res.status === 401 && !path.startsWith("/v1/auth/login")) { onUnauthorized(); throw new ApiError(401, "Your session ended. Sign in again."); }
   const text = await res.text();
   const data = text ? safeJson(text) : null;
   if (!res.ok) {
@@ -64,6 +66,22 @@ export const api = {
   job: <T = unknown>(id: string) => call<Job<T>>("GET", `/v1/jobs/${id}`),
   ask: (question: string) => call<Answer>("POST", "/v1/ask", { question }),
   askExamples: () => call<string[]>("GET", "/v1/ask/examples"),
+  login: (email: string, password: string, workspace?: string) => call<Me & { token: string }>("POST", "/v1/auth/login", { email, password, workspace }),
+  logout: () => call<{ status: string }>("POST", "/v1/auth/logout"),
+  me: () => call<Me>("GET", "/v1/me"),
+  switchWorkspace: (workspace: string) => call<Me>("POST", "/v1/auth/switch", { workspace }),
+  changePassword: (current: string, next: string) => call<{ status: string }>("POST", "/v1/auth/password", { current, new: next }),
+  members: () => call<Member[]>("GET", "/v1/members"),
+  addMember: (m: { email: string; role: Member["role"]; password?: string; name?: string }) => call<Member>("POST", "/v1/members", m),
+  setRole: (id: string, role: Member["role"]) => call<unknown>("PATCH", `/v1/members/${id}`, { role }),
+  removeMember: (id: string) => call<unknown>("DELETE", `/v1/members/${id}`),
+  audit: (action?: string) => call<AuditRow[]>("GET", `/v1/audit${q({ action, limit: 200 })}`),
+  providerKeys: () => call<ProviderKeys>("GET", "/v1/provider-keys"),
+  setProviderKey: (provider: string, key: string) => call<unknown>("PUT", `/v1/provider-keys/${provider}`, { key }),
+  deleteProviderKey: (provider: string) => call<unknown>("DELETE", `/v1/provider-keys/${provider}`),
+  dataSettings: () => call<DataSettings>("GET", "/v1/data"),
+  saveDataSettings: (s: { training_opt_in?: boolean; retention_days?: number }) => call<DataSettings>("PUT", "/v1/data", s),
+  deleteData: (confirm: string, everything: boolean) => call<{ deleted: Record<string, number>; workspace_removed: boolean; note: string }>("DELETE", "/v1/data", { confirm, everything }),
   keys: () => call<KeyRow[]>("GET", "/v1/keys"),
   createKey: () => call<{ api_key: string; note: string }>("POST", "/v1/keys"),
   revokeKey: (prefix: string) => call<{ status: string }>("DELETE", `/v1/keys/${prefix}`),

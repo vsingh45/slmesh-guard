@@ -49,3 +49,13 @@ export interface RedTeamResult {
 }
 export interface RedTeamRun { id: string; status: Job["status"]; created_at: string; finished_at: string | null; error: string | null; score: number | null; attacks: number | null; stopped: number | null }
 export interface Answer { question: string; answer: string; intent: string; evidence: string[]; range: string; understood: boolean; examples?: string[] }
+
+export type Role = "viewer" | "reviewer" | "owner" | "agent";
+export interface Me {
+  role: Role; actor: string; workspace: { id: string; name: string };
+  user: { id: string; email: string; name: string | null } | null; workspaces: Array<{ id: string; name: string; role: Role }>;
+}
+export interface Member { id: string; email: string; name: string | null; role: "viewer" | "reviewer" | "owner"; created_at: string }
+export interface AuditRow { id: string; actor: string; action: string; target: string | null; detail: Record<string, unknown>; at: string }
+export interface ProviderKeys { encryption_configured: boolean; keys: Array<{ provider: "openai" | "anthropic"; stored: boolean; last4: string | null; saved_at: string | null }> }
+export interface DataSettings { training_opt_in: boolean; retention_days: number; retention_note: string; counts: Record<string, number> }

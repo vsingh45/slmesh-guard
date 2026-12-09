@@ -10,6 +10,8 @@ services:
       GUARD_ADMIN_TOKEN: ${GUARD_ADMIN_TOKEN:-dev-admin-token-change-me}
       GUARD_DATABASE_URL: postgresql://guard:${POSTGRES_PASSWORD:-guard-dev-only}@postgres:5432/guard
       REDIS_URL: redis://redis:6379/0
+      GUARD_MASTER_KEY: ${GUARD_MASTER_KEY:-}      # python -m guard.admin gen-master-key; empty = provider keys can't be stored
+      GUARD_API_KEY_ROLE: ${GUARD_API_KEY_ROLE:-agent}
       SLMESH_URL: ${SLMESH_URL:-http://slmesh-core:8000}
       SLMESH_SERVICE_TOKEN: ${SLMESH_SERVICE_TOKEN:-dev-service-token}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com}

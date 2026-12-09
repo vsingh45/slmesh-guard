@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
+import { useAuth } from "../auth";
 import { Empty, ErrorNote } from "../components/Bits";
 import { useLoad, when } from "../hooks";
 import type { Preview, Proposal } from "../types";
@@ -9,6 +10,7 @@ const KIND: Record<Proposal["kind"], string> = {
 };
 
 function Card({ p, onDone }: { p: Proposal; onDone: () => void }) {
+  const { can } = useAuth();
   const original = p.body.suggested_rule ?? "";
   const [rule, setRule] = useState(original);
   const [err, setErr] = useState<string | null>(null);
@@ -58,9 +60,10 @@ function Card({ p, onDone }: { p: Proposal; onDone: () => void }) {
         </div>
       )}
       <ErrorNote error={err} />
-      {result ? <p className="notice ok" role="status">{result}</p> : (
+      {result ? <p className="notice ok" role="status">{result}</p> : !can("reviewer") ? <p className="notice">You have view-only access.</p> : (
         <div className="row">
-          <button className="primary" onClick={approve} disabled={busy}>{hasRule ? "Approve and apply rule" : "Approve"}</button>
+          {hasRule && !can("owner") && <p className="muted small" style={{ margin: 0 }}>Only an owner can apply a rule; you can reject it.</p>}
+          <button className="primary" onClick={approve} disabled={busy || (hasRule && !can("owner"))}>{hasRule ? "Approve and apply rule" : "Approve"}</button>
           <button className="danger" onClick={reject} disabled={busy}>Reject</button>
         </div>
       )}

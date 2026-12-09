@@ -3,10 +3,10 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import { useLoad } from "../hooks";
 
-const links = [["/", "Overview"], ["/trace", "Agent trace"], ["/approvals", "Approvals"], ["/inbox", "Ops inbox"], ["/redteam", "Attack my agent"], ["/ask", "Ask the guard"], ["/labels", "Labeling"], ["/policies", "Policies"], ["/setup", "Setup"]] as const;
+const links: ReadonlyArray<readonly [string, string, ("reviewer" | "owner")?]> = [["/", "Overview"], ["/trace", "Agent trace"], ["/approvals", "Approvals"], ["/inbox", "Ops inbox"], ["/redteam", "Attack my agent"], ["/ask", "Ask the guard"], ["/labels", "Labeling"], ["/policies", "Policies"], ["/setup", "Setup", "owner"], ["/team", "Team", "owner"], ["/audit", "Audit log", "owner"], ["/data", "Data & privacy", "owner"]];
 
 export function Layout() {
-  const { signOut } = useAuth();
+  const { signOut, me, can, switchTo } = useAuth();
   const holds = useLoad(() => api.holds("pending"), [], 10000);
   const pending = holds.data?.length ?? 0;
   const props = useLoad(() => api.inbox("pending"), [], 15000);
@@ -17,7 +17,7 @@ export function Layout() {
       <header className="side">
         <div className="brand">SLMesh Guard</div>
         <nav className="nav" aria-label="Main">
-          {links.map(([to, label]) => (
+          {links.filter(([, , min]) => !min || can(min)).map(([to, label]) => (
             <NavLink key={to} to={to} end={to === "/"}>
               {label}
               {to === "/approvals" && pending > 0 && <span className="badge" aria-label={`${pending} pending`}>{pending}</span>}
@@ -25,7 +25,15 @@ export function Layout() {
             </NavLink>
           ))}
         </nav>
-        <button className="small" onClick={signOut} style={{ marginTop: "auto" }}>Sign out</button>
+        <div style={{ marginTop: "auto" }} className="stack">
+          {me?.user && <p className="small" style={{ margin: 0 }}><b>{me.user.email}</b><br /><span className="muted">{me.role} in {me.workspace.name}</span></p>}
+          {(me?.workspaces.length ?? 0) > 1 && (
+            <label className="small">Workspace
+              <select value={me!.workspace.id} onChange={(e) => void switchTo(e.target.value)}>{me!.workspaces.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.role})</option>)}</select>
+            </label>
+          )}
+          <button className="small" onClick={signOut}>Sign out</button>
+        </div>
       </header>
       <main id="main" className="main"><Outlet /></main>
     </div>

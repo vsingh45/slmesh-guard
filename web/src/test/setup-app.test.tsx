@@ -44,26 +44,48 @@ it("snippets point at the gateway and never contain a provider key", () => {
 describe("sign in", () => {
   const shell = () => render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><AuthProvider><App /></AuthProvider></MemoryRouter>);
   beforeEach(() => setKey(null));
+  const me = (role: string) => ({ role, actor: "user:a@x.test", workspace: { id: "ten_1", name: "Acme" }, user: { id: "u1", email: "a@x.test", name: null }, workspaces: [{ id: "ten_1", name: "Acme", role }] });
+  const common = { "GET /v1/stats": () => stats(), "GET /v1/holds": () => [{ id: "h1" }], "GET /v1/events": () => [], "GET /v1/inbox": () => [],
+    "GET /v1/guard/model": () => ({ backend: "local-rules", healthy: true, live_version: "local-rules-0", node_share: {}, checks_by_node: {}, unavailable: 0, escalations_today: 0, escalation_daily_cap: 500 }) };
 
-  it("rejects a bad key and stays on the sign-in form", async () => {
-    mockApi({ "GET /v1/stats": () => ({ __status: 401, body: { detail: "unknown or revoked guard API key" } }) });
+  it("shows the sign-in form when there is no session, and rejects a wrong password", async () => {
+    mockApi({ "GET /v1/me": () => ({ __status: 401, body: { detail: "missing" } }), "POST /v1/auth/login": () => ({ __status: 401, body: { detail: "email or password is wrong" } }) });
     shell();
-    await userEvent.type(screen.getByLabelText("Workspace API key"), "sg_wrong");
+    await userEvent.type(await screen.findByLabelText("Email"), "a@x.test");
+    await userEvent.type(screen.getByLabelText("Password"), "wrong-password-1");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("not accepted");
+    expect(await screen.findByRole("alert")).toHaveTextContent("email or password is wrong");
     expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
   });
 
-  it("accepts a good key, sends it as a bearer token, and shows the nav with pending approvals", async () => {
-    const calls = mockApi({ "GET /v1/stats": () => stats(), "GET /v1/holds": () => [{ id: "h1" }], "GET /v1/events": () => [], "GET /v1/guard/model": () => ({ backend: "local-rules", healthy: true, live_version: "local-rules-0", node_share: {}, checks_by_node: {}, unavailable: 0, escalations_today: 0, escalation_daily_cap: 500 }) });
+  it("an owner signs in and sees every section; the CSRF header is sent and no key is kept in the page", async () => {
+    let signedIn = false;
+    const calls = mockApi({ ...common, "GET /v1/me": () => (signedIn ? me("owner") : { __status: 401, body: { detail: "x" } }),
+      "POST /v1/auth/login": () => { signedIn = true; return { ...me("owner"), token: "gs_secret" }; } });
     shell();
-    await userEvent.type(screen.getByLabelText("Workspace API key"), "sg_good");
+    await userEvent.type(await screen.findByLabelText("Email"), "a@x.test");
+    await userEvent.type(screen.getByLabelText("Password"), "correct horse battery");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     const nav = await screen.findByRole("navigation", { name: "Main" });
-    for (const n of ["Overview", "Agent trace", "Approvals", "Labeling", "Policies", "Setup"]) expect(within(nav).getByRole("link", { name: new RegExp(n) })).toBeInTheDocument();
+    for (const n of ["Overview", "Agent trace", "Approvals", "Ops inbox", "Attack my agent", "Ask the guard", "Labeling", "Policies", "Setup", "Team", "Audit log", "Data & privacy"]) expect(within(nav).getByRole("link", { name: new RegExp(n.replace("&", "\\&")) })).toBeInTheDocument();
     expect(await within(nav).findByLabelText("1 pending")).toBeInTheDocument();
-    expect(calls.length).toBeGreaterThan(0);
-    const f = (globalThis.fetch as unknown as { mock: { calls: Array<[string, RequestInit]> } }).mock.calls[0][1];
-    expect((f.headers as Record<string, string>).Authorization).toBe("Bearer sg_good");
+    expect(screen.getByText(/owner in Acme/)).toBeInTheDocument();
+    const login = (globalThis.fetch as unknown as { mock: { calls: Array<[string, RequestInit]> } }).mock.calls.find((c) => c[0] === "/v1/auth/login")![1];
+    expect((login.headers as Record<string, string>)["X-Requested-With"]).toBe("guard-dashboard");
+    expect(JSON.stringify(calls)).not.toContain("gs_secret");   // the token never leaves the HttpOnly cookie
+  });
+
+  it("a reload keeps you signed in because the session is in a cookie", async () => {
+    mockApi({ ...common, "GET /v1/me": () => me("reviewer") });
+    shell();
+    expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
+  });
+
+  it("a viewer sees no owner-only sections", async () => {
+    mockApi({ ...common, "GET /v1/me": () => me("viewer") });
+    shell();
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    for (const n of ["Setup", "Team", "Audit log", "Data & privacy"]) expect(within(nav).queryByRole("link", { name: new RegExp(n.replace("&", "\\&")) })).toBeNull();
+    expect(within(nav).getByRole("link", { name: /Overview/ })).toBeInTheDocument();
   });
 });

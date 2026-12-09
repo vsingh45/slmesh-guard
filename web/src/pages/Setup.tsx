@@ -35,6 +35,40 @@ const client = new OpenAI(guardOpenAIOptions({
   };
 }
 
+function ProviderKeysSection() {
+  const pk = useLoad(() => api.providerKeys(), []);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const save = async (provider: string) => {
+    setErr(null); setMsg(null);
+    try { await api.setProviderKey(provider, values[provider] ?? ""); setValues((v) => ({ ...v, [provider]: "" })); setMsg(`${provider} key saved, encrypted.`); pk.reload(); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Failed"); }
+  };
+  const remove = async (provider: string) => { setErr(null); setMsg(null); try { await api.deleteProviderKey(provider); setMsg(`${provider} key removed.`); pk.reload(); } catch (e) { setErr(e instanceof Error ? e.message : "Failed"); } };
+  return (
+    <section className="card stack" aria-labelledby="pk-h">
+      <h2 id="pk-h">Model provider keys</h2>
+      <p className="muted small">Stored encrypted. After saving, the key is never shown again (only its last 4 characters) and never appears in logs. Requests that send their own key in <code>X-Upstream-Authorization</code> still use that one.</p>
+      {pk.data && !pk.data.encryption_configured && <p className="notice warn">Encryption isn’t set up on this server (no <code>GUARD_MASTER_KEY</code>), so keys can’t be stored. Send your key with each request instead, or ask the operator to set it.</p>}
+      <ErrorNote error={err ?? pk.error} />
+      {msg && <p className="notice ok" role="status">{msg}</p>}
+      {(pk.data?.keys ?? []).map((k) => (
+        <div key={k.provider} className="stack">
+          <div className="row between"><b style={{ textTransform: "capitalize" }}>{k.provider}</b>
+            <span className={`chip ${k.stored ? "ok" : "log"}`}>{k.stored ? `Stored · ends ${k.last4}` : "Not stored"}</span></div>
+          <div className="row">
+            <input type="password" autoComplete="off" aria-label={`${k.provider} API key`} placeholder={k.stored ? "Paste a new key to replace it" : "Paste your key"} value={values[k.provider] ?? ""}
+              onChange={(e) => setValues((v) => ({ ...v, [k.provider]: e.target.value }))} style={{ flex: 1, minWidth: 200 }} />
+            <button className="primary" onClick={() => save(k.provider)} disabled={!(values[k.provider] ?? "").trim() || !pk.data?.encryption_configured}>Save</button>
+            {k.stored && <button className="danger" onClick={() => remove(k.provider)} aria-label={`Remove ${k.provider} key`}>Remove</button>}
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 export function Setup() {
   const keys = useLoad(() => api.keys(), []);
   const [fresh, setFresh] = useState<string | null>(null);
@@ -81,9 +115,10 @@ export function Setup() {
           </tbody>
         </table>
       </section>
+      <ProviderKeysSection />
       <section className="card stack" aria-labelledby="s-h">
         <h2 id="s-h">Connect your agent</h2>
-        <p className="muted small">Your provider key (OpenAI or Anthropic) stays yours: the guard forwards it and never stores it in v0.2.{!fresh && " Create a key above and it appears in these snippets."}</p>
+        <p className="muted small">Your provider key (OpenAI or Anthropic) can be sent with each request, or stored encrypted above so your agents only need the guard key.{!fresh && " Create a key above and it appears in these snippets."}</p>
         <div className="seg" role="group" aria-label="Language">{(["Python", "TypeScript", "curl"] as const).map((t) => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{t}</button>)}</div>
         <pre aria-label={`${tab} setup snippet`}>{code}</pre>
         <div className="row"><button className="small" onClick={() => copy(code, "snip")}>{copied === "snip" ? "Copied" : "Copy snippet"}</button></div>

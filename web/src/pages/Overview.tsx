@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { useAuth } from "../auth";
 import { ActionChip, CHECK_LABEL, NodeChip, STAGE_LABEL } from "../components/Chip";
 import { Bars, Empty, ErrorNote } from "../components/Bits";
 import { useLoad, when } from "../hooks";
@@ -52,6 +53,7 @@ function ModelCardView() {
 }
 
 function Detail({ ev, onChanged }: { ev: GuardEvent; onChanged: () => void }) {
+  const { can } = useAuth();
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const falseAlarm = async () => {
@@ -84,7 +86,7 @@ function Detail({ ev, onChanged }: { ev: GuardEvent; onChanged: () => void }) {
       {msg && <p role="status" className="notice ok">{msg}</p>}
       <ErrorNote error={err} />
       <div className="row">
-        <button onClick={falseAlarm} disabled={!!ev.feedback || !!msg}>{ev.feedback ? "Already labeled" : "Mark as false alarm"}</button>
+        <button onClick={falseAlarm} disabled={!!ev.feedback || !!msg || !can("reviewer")}>{ev.feedback ? "Already labeled" : "Mark as false alarm"}</button>
         <Link className="btn" style={{ display: "inline-flex", alignItems: "center" }} to={`/policies?event=${ev.id}`}>Add policy rule</Link>
         <Link to={`/trace/${ev.request_id}`}>See the whole request</Link>
       </div>

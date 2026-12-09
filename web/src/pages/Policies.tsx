@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { useAuth } from "../auth";
 import { ActionChip } from "../components/Chip";
 import { ErrorNote } from "../components/Bits";
 import { useLoad } from "../hooks";
@@ -35,7 +36,8 @@ export function Policies() {
 
   const dirty = text !== base;
   const previewed = prev?.yaml === text;
-  const canSave = !!val?.valid && dirty && previewed && !busy;
+  const { can } = useAuth();
+  const canSave = can("owner") && !!val?.valid && dirty && previewed && !busy;
 
   const addRule = async () => {
     setRuleErr(null); setBuilt(null);

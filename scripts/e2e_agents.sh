@@ -5,7 +5,16 @@ set -euo pipefail
 GW=${GW:-http://localhost:8080}
 ADMIN=${GUARD_ADMIN_TOKEN:-dev-admin-token-change-me}
 j() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
-KEY=$(curl -fsS -X POST "$GW/admin/tenants" -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' -d '{"name":"e2e-agents"}' | j "d['api_key']")
+
+# Create a workspace with an owner and sign in: management routes need a user session, API keys are for agents only.
+make_workspace() { # name [policy_yaml]
+  local body; body=$(python3 -c "import json,sys; d={'name':sys.argv[1],'owner_email':sys.argv[1].replace(' ','-')+'@e2e.test','owner_password':'e2e-password-123'}; d.update({'policy_yaml':sys.argv[2]} if len(sys.argv)>2 else {}); print(json.dumps(d))" "$@")
+  curl -fsS -X POST "$GW/admin/tenants" -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' -d "$body" >/dev/null
+  curl -fsS -X POST "$GW/v1/auth/login" -H 'Content-Type: application/json' \
+    -d "{\"email\":\"$(echo "$1" | tr ' ' -)@e2e.test\",\"password\":\"e2e-password-123\"}" | python3 -c "import sys,json; print(json.load(sys.stdin)['token'])"
+}
+
+KEY=$(make_workspace "e2e-agents-$RANDOM")
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 expect() { [ "$2" = "$3" ] || { echo "FAIL $1: expected $3, got $2"; exit 1; }; echo "ok   $1 = $2"; }
 wait_job() { for _ in $(seq 1 40); do s=$(curl -fsS "$GW/v1/jobs/$1" "${H[@]}" | j "d['status']"); [ "$s" = done ] && return 0; [ "$s" = failed ] && { echo "FAIL job $1 failed"; exit 1; }; sleep 1; done; echo "FAIL job $1 timed out (is the worker running?)"; exit 1; }

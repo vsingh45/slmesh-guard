@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
+import { useAuth } from "../auth";
 import { Empty, ErrorNote } from "../components/Bits";
 import { useCopy, useLoad, when } from "../hooks";
 import type { Hold } from "../types";
@@ -17,6 +18,7 @@ function HeaderBox({ id }: { id: string }) {
 }
 
 function HoldCard({ h, onDone }: { h: Hold; onDone: () => void }) {
+  const { can } = useAuth();
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<"approved" | "rejected" | null>(null);
   const decide = async (d: "approve" | "reject") => {
@@ -30,7 +32,7 @@ function HoldCard({ h, onDone }: { h: Hold; onDone: () => void }) {
       <ul style={{ margin: 0, paddingLeft: "1.2rem" }}>{h.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
       <pre aria-label="Arguments">{JSON.stringify(h.tool_args_masked, null, 2)}</pre>
       <ErrorNote error={err} />
-      {done === "approved" ? <HeaderBox id={h.id} /> : done === "rejected" ? <p className="notice">Rejected. The agent’s call stays removed.</p> : (
+      {!can("reviewer") ? <p className="notice">You have view-only access. A reviewer or owner has to decide this.</p> : done === "approved" ? <HeaderBox id={h.id} /> : done === "rejected" ? <p className="notice">Rejected. The agent’s call stays removed.</p> : (
         <div className="row"><button className="primary" onClick={() => decide("approve")}>Approve</button><button className="danger" onClick={() => decide("reject")}>Reject</button></div>
       )}
     </article>

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
+import { useAuth } from "../auth";
 import { CHECK_LABEL, STAGE_LABEL } from "../components/Chip";
 import { Empty, ErrorNote } from "../components/Bits";
 import { useLoad, when } from "../hooks";
@@ -7,6 +8,7 @@ import { useLoad, when } from "../hooks";
 const TABS = ["pending", "approved", "rejected"] as const;
 
 export function Labels() {
+  const { can } = useAuth();
   const [tab, setTab] = useState<(typeof TABS)[number]>("pending");
   const [err, setErr] = useState<string | null>(null);
   const labels = useLoad(() => api.labels(tab), [tab]);
@@ -30,7 +32,7 @@ export function Labels() {
           </div>
           <pre>{l.text}</pre>
           <p className="muted small">Source: {l.source.replace("_", " ")}{l.reviewed_by ? ` · reviewed by ${l.reviewed_by}` : ""}</p>
-          {l.status === "pending" && <div className="row"><button className="primary" onClick={() => review(l.id, "approve")}>Approve</button><button onClick={() => review(l.id, "reject")}>Reject</button></div>}
+          {l.status === "pending" && can("reviewer") && <div className="row"><button className="primary" onClick={() => review(l.id, "approve")}>Approve</button><button onClick={() => review(l.id, "reject")}>Reject</button></div>}
         </article>
       ))}
     </div>
