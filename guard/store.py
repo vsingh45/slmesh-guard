@@ -122,6 +122,8 @@ class Store:
     def _all(self, sql: str, args: tuple = ()) -> list[dict[str, Any]]:
         s, p = _q(sql, args)
         with self.engine.connect() as c:
+            if self.dialect == "postgresql":
+                c.execution_options(isolation_level="AUTOCOMMIT")  # a read needs no BEGIN and ROLLBACK round trips
             return [dict(r._mapping) for r in c.execute(text(s), p)]
 
     def _one(self, sql: str, args: tuple = ()) -> dict[str, Any] | None:
@@ -156,8 +158,7 @@ class Store:
         return key
 
     def tenant_for_key(self, key: str) -> dict[str, Any] | None:
-        row = self._one("SELECT tenant_id FROM api_keys WHERE key_hash=? AND revoked=0", (hash_key(key),))
-        return self.get_tenant(row["tenant_id"]) if row else None
+        return self._one("SELECT t.* FROM api_keys k JOIN tenants t ON t.id=k.tenant_id WHERE k.key_hash=? AND k.revoked=0", (hash_key(key),))
 
     def revoke_key(self, prefix: str, tenant_id: str | None = None) -> bool:
         sql, args = "UPDATE api_keys SET revoked=1 WHERE prefix=? AND revoked=0", [prefix]

@@ -5,6 +5,7 @@ call in the model's answer, and the answer text.
 """
 from __future__ import annotations
 
+import asyncio
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -25,6 +26,7 @@ class RequestContext:
     vault: Vault = field(default_factory=Vault)
     approved_holds: list[str] = field(default_factory=list)  # from X-Guard-Approved-Hold
     decisions: list[Decision] = field(default_factory=list)
+    escalations_used: int | None = None  # read once per request: the daily cap is soft, one extra escalation is harmless
 
     @property
     def worst(self) -> Action:
@@ -49,7 +51,11 @@ class Guard:
         t0 = time.perf_counter()
         masked = ctx.vault.mask(text)
         masked_tool = ToolInfo(name=tool.name, arguments=ctx.vault.mask_obj(tool.arguments)) if tool else None
-        allow_escalation = not fast and self.store.escalations_today(ctx.tenant_id) < policy.escalation_daily_cap
+        allow_escalation = False
+        if not fast:
+            if ctx.escalations_used is None:
+                ctx.escalations_used = await asyncio.to_thread(self.store.escalations_today, ctx.tenant_id)
+            allow_escalation = ctx.escalations_used < policy.escalation_daily_cap
 
         req = CheckRequest(request_id=ctx.request_id, tenant_id=ctx.tenant_id, stage=stage,
                            text=args_to_text(masked_tool.name, masked_tool.arguments) if masked_tool else masked,
@@ -75,7 +81,8 @@ class Guard:
         else:
             assert result is not None
             if result.escalated:
-                self.store.record_escalation(ctx.tenant_id)
+                ctx.escalations_used = (ctx.escalations_used or 0) + 1
+                await asyncio.to_thread(self.store.record_escalation, ctx.tenant_id)
             decision = policy.decide(stage, result.findings, tool, tool.arguments if tool else None)
             decision.model_version = result.model_version
 
@@ -109,7 +116,8 @@ class Guard:
         if fast and decision.action in (Action.ALLOW, Action.LOG):
             ctx.decisions.append(decision)
             return StageResult(decision=decision, text=out_text)
-        decision.event_id = self.store.add_event(
+        decision.event_id = await asyncio.to_thread(
+            self.store.add_event,
             tenant_id=ctx.tenant_id, request_id=ctx.request_id, agent=ctx.agent, stage=stage.value,
             action=decision.action.value, top_check=top.check if top else None, node=decision.node,
             probability=decision.probability, latency_ms=decision.latency_ms, model_version=decision.model_version,
@@ -120,7 +128,7 @@ class Guard:
             escalated=bool(result and result.escalated),
             tool_name=tool.name if tool else None, tool_args=masked_tool.arguments if masked_tool else None)
         if decision.action == Action.HOLD and tool is not None:
-            decision.hold_id = self.store.add_hold(ctx.tenant_id, decision.event_id, ctx.request_id, tool.name,
+            decision.hold_id = await asyncio.to_thread(self.store.add_hold, ctx.tenant_id, decision.event_id, ctx.request_id, tool.name,
                                                    masked_tool.arguments if masked_tool else {}, decision.reasons)
         ctx.decisions.append(decision)
         return StageResult(decision=decision, text=out_text)

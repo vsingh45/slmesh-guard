@@ -13,6 +13,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 from . import demo as demo_mod
 from . import passwords, policy_tools
@@ -176,7 +177,7 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
 
     @app.post("/v1/chat/completions")
     async def chat_completions(request: Request):
-        t = tenant_of(request, "agent")
+        t = await run_in_threadpool(tenant_of, request, "agent")
         body = await request.json()
         ctx = context(request, t)
         body, blocked = await openai_format.guard_request(guard, ctx, body)
@@ -185,7 +186,7 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
                 return JSONResponse({"error": {"type": "guard_blocked", "message": blocked}}, 403, headers=headers_for(ctx))
             data = openai_format.blocked_completion(body, blocked, ctx.request_id)
         else:
-            key = provider_key(request, t, "openai", None if request.headers.get("x-upstream-authorization") else stored_key(t, "openai"))
+            key = provider_key(request, t, "openai", None if request.headers.get("x-upstream-authorization") else await run_in_threadpool(stored_key, t, "openai"))
             if body.get("stream") and settings.stream_mode == "live":
                 up = await open_stream(http, f"{settings.openai_base_url}/v1/chat/completions", body,
                                        upstream_headers(request, "openai", key), settings.upstream_timeout_s)
@@ -202,7 +203,7 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
 
     @app.post("/v1/messages")
     async def messages(request: Request):
-        t = tenant_of(request, "agent")
+        t = await run_in_threadpool(tenant_of, request, "agent")
         body = await request.json()
         ctx = context(request, t)
         body, blocked = await anthropic_format.guard_request(guard, ctx, body)
@@ -212,7 +213,7 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
                                     headers=headers_for(ctx))
             data = anthropic_format.blocked_message(body, blocked, ctx.request_id)
         else:
-            key = provider_key(request, t, "anthropic", None if request.headers.get("x-upstream-authorization") else stored_key(t, "anthropic"))
+            key = provider_key(request, t, "anthropic", None if request.headers.get("x-upstream-authorization") else await run_in_threadpool(stored_key, t, "anthropic"))
             if body.get("stream") and settings.stream_mode == "live":
                 up = await open_stream(http, f"{settings.anthropic_base_url}/v1/messages", body,
                                        upstream_headers(request, "anthropic", key), settings.upstream_timeout_s)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+import threading
 import time
 from dataclasses import dataclass
 
@@ -98,6 +99,7 @@ class RateLimiter:
 
     def __init__(self, redis_url: str | None = None, client=None) -> None:  # noqa: ANN001
         self._buckets: dict[str, tuple[float, float]] = {}
+        self._lock = threading.Lock()  # allow() runs in worker threads
         self._redis = client
         if client is None and redis_url:
             import redis
@@ -113,6 +115,10 @@ class RateLimiter:
         return self._local(tenant_id, rpm)
 
     def _local(self, tenant_id: str, rpm: int) -> bool:
+        with self._lock:
+            return self._take(tenant_id, rpm)
+
+    def _take(self, tenant_id: str, rpm: int) -> bool:
         cap = float(rpm)
         tokens, last = self._buckets.get(tenant_id, (cap, time.monotonic()))
         now = time.monotonic()
