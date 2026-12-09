@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import httpx
@@ -32,8 +33,24 @@ def upstream() -> FakeUpstream:
     return FakeUpstream()
 
 
+def new_store() -> Store:
+    """In-memory SQLite by default. With TEST_DATABASE_URL set (CI), the whole suite runs on Postgres instead."""
+    url = os.environ.get("TEST_DATABASE_URL")
+    if not url:
+        return Store(":memory:")
+    import uuid
+    from sqlalchemy import text
+    from guard.store import make_engine
+    schema = "t_" + uuid.uuid4().hex[:10]  # one schema per store, so tests that use two workspaces stay apart
+    eng = make_engine(url)
+    with eng.begin() as c:
+        c.execute(text(f"CREATE SCHEMA {schema}"))
+    eng.dispose()
+    return Store(f"{url}{'&' if '?' in url else '?'}options=-csearch_path%3D{schema}")
+
+
 def make_client(upstream: FakeUpstream, policy_path: str | None = None, backend=None, opt_in: bool = False):
-    store = Store(":memory:")
+    store = new_store()
     policy = (ROOT / policy_path).read_text() if policy_path else ""
     tid = store.create_tenant("Test", policy, training_opt_in=opt_in)
     key = store.create_api_key(tid)

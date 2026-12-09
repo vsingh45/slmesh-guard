@@ -6,7 +6,8 @@ from dataclasses import dataclass
 
 @dataclass
 class Settings:
-    db_path: str = "guard.db"
+    db_path: str = "guard.db"            # a file, or a full URL such as postgresql://user:pw@host/db
+    redis_url: str | None = None          # shared rate limiter; unset → in-process limiter (one gateway only)
     slmesh_url: str | None = None          # unset → local pattern rules (demo only)
     slmesh_token: str | None = None
     openai_base_url: str = "https://api.openai.com"
@@ -18,7 +19,8 @@ class Settings:
     def from_env(cls) -> "Settings":
         e = os.environ.get
         return cls(
-            db_path=e("GUARD_DB_PATH", "guard.db"),
+            db_path=e("GUARD_DATABASE_URL") or e("GUARD_DB_PATH", "guard.db"),
+            redis_url=e("REDIS_URL") or None,
             slmesh_url=e("SLMESH_URL") or None,
             slmesh_token=e("SLMESH_SERVICE_TOKEN") or None,
             openai_base_url=e("OPENAI_BASE_URL", "https://api.openai.com"),

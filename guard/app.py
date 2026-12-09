@@ -76,7 +76,7 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
     if backend is None:
         backend = SLMeshHTTPClient(settings.slmesh_url, settings.slmesh_token) if settings.slmesh_url else LocalRulesBackend()
     guard = Guard(backend, store)
-    limiter = RateLimiter()
+    limiter = RateLimiter(settings.redis_url)
     app = FastAPI(title="SLMesh Guard", version="0.1.0")
     app.state.store = store
 

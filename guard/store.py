@@ -1,54 +1,75 @@
-"""SQLite store for tenants, API keys, events, holds, labels and escalation budgets.
+"""Database for tenants, API keys, events, holds, labels, proposals, jobs and more.
 
-SQLite keeps the MVP to one file. The interface is small on purpose so it can move to
-Postgres later without touching the gateway.
+Runs on SQLAlchemy so one code path serves SQLite (dev, tests) and Postgres (production). The schema lives
+in Alembic migrations (guard/migrations); `Store` upgrades to the latest on start. Queries are plain portable
+SQL with `?` placeholders. The interface is small on purpose so the gateway never sees the database.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
-import sqlite3
-import threading
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS tenants (
-  id TEXT PRIMARY KEY, name TEXT NOT NULL, policy_yaml TEXT NOT NULL DEFAULT '',
-  openai_key_env TEXT, anthropic_key_env TEXT, training_opt_in INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS api_keys (
-  key_hash TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, prefix TEXT NOT NULL,
-  created_at TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS events (
-  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, request_id TEXT NOT NULL, agent TEXT,
-  stage TEXT NOT NULL, action TEXT NOT NULL, top_check TEXT, node TEXT, probability REAL,
-  latency_ms INTEGER, model_version TEXT, excerpt TEXT, reasons TEXT, explanation TEXT,
-  guard_available INTEGER NOT NULL DEFAULT 1, feedback TEXT, created_at TEXT NOT NULL,
-  findings TEXT, escalated INTEGER NOT NULL DEFAULT 0, tool_name TEXT, tool_args TEXT);
-CREATE INDEX IF NOT EXISTS events_tenant_time ON events(tenant_id, created_at);
-CREATE TABLE IF NOT EXISTS holds (
-  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, event_id TEXT NOT NULL, request_id TEXT NOT NULL,
-  tool_name TEXT NOT NULL, tool_args_masked TEXT NOT NULL, reasons TEXT, status TEXT NOT NULL,
-  created_at TEXT NOT NULL, decided_at TEXT, decided_by TEXT);
-CREATE TABLE IF NOT EXISTS labels (
-  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, event_id TEXT NOT NULL, stage TEXT NOT NULL,
-  check_name TEXT, text TEXT NOT NULL, label TEXT NOT NULL, source TEXT NOT NULL,
-  status TEXT NOT NULL, reviewed_by TEXT, created_at TEXT NOT NULL, reviewed_at TEXT);
-CREATE TABLE IF NOT EXISTS proposals (
-  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL,
-  body TEXT NOT NULL, dedupe_key TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
-  edited INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, decided_at TEXT, decided_by TEXT,
-  UNIQUE (tenant_id, dedupe_key));
-CREATE TABLE IF NOT EXISTS jobs (
-  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued',
-  params TEXT NOT NULL DEFAULT '{}', result TEXT, error TEXT, created_at TEXT NOT NULL,
-  started_at TEXT, finished_at TEXT);
-CREATE TABLE IF NOT EXISTS escalations (
-  tenant_id TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (tenant_id, day));
-"""
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine, event, inspect, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.pool import StaticPool
+
+MIGRATIONS = str(Path(__file__).parent / "migrations")
+
+
+def resolve_url(path_or_url: str) -> str:
+    """`guard.db` or `:memory:` → SQLite URL; a full SQLAlchemy URL passes through (postgresql+psycopg://...)."""
+    if "://" in path_or_url:
+        return path_or_url.replace("postgresql://", "postgresql+psycopg://", 1).replace("postgres://", "postgresql+psycopg://", 1)
+    return "sqlite://" if path_or_url == ":memory:" else f"sqlite:///{path_or_url}"
+
+
+def make_engine(path_or_url: str) -> Engine:
+    url = resolve_url(path_or_url)
+    if url.startswith("sqlite"):
+        kw: dict[str, Any] = {"connect_args": {"check_same_thread": False, "timeout": 30}}
+        if url == "sqlite://":
+            kw["poolclass"] = StaticPool  # one shared connection so :memory: survives between calls
+        eng = create_engine(url, **kw)
+
+        @event.listens_for(eng, "connect")
+        def _pragmas(dbapi, _rec):  # noqa: ANN001
+            dbapi.execute("PRAGMA journal_mode=WAL" if url != "sqlite://" else "PRAGMA foreign_keys=OFF")
+        return eng
+    return create_engine(url, pool_pre_ping=True, pool_size=10, max_overflow=10)
+
+
+def migrate(engine: Engine) -> None:
+    """Bring the database to the latest schema. A pre-migration (v0.1/v0.2) database is carried over table by table."""
+    with engine.begin() as conn:
+        if conn.dialect.name == "postgresql":  # several replicas starting together: one migrates, the rest wait
+            conn.execute(text("SELECT pg_advisory_xact_lock(727274)"))
+        insp = inspect(conn)
+        legacy = insp.has_table("events") and not insp.has_table("alembic_version")
+        old_tables = [t for t in insp.get_table_names() if legacy and t != "sqlite_sequence"]
+        for t in old_tables:
+            conn.execute(text(f'ALTER TABLE "{t}" RENAME TO "legacy_{t}"'))
+        for ix in ("events_tenant_time", "events_request", "jobs_status"):
+            conn.execute(text(f"DROP INDEX IF EXISTS {ix}")) if legacy else None
+        cfg = Config()
+        cfg.set_main_option("script_location", MIGRATIONS)
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "head")
+        insp = inspect(conn)
+        for t in old_tables:
+            old = {c["name"] for c in insp.get_columns(f"legacy_{t}")}
+            new = [c["name"] for c in insp.get_columns(t) if c["name"] != "seq"]
+            cols = ", ".join(f'"{c}"' for c in new if c in old)
+            order = " ORDER BY created_at" if "created_at" in old else ""
+            conn.execute(text(f'INSERT INTO "{t}" ({cols}) SELECT {cols} FROM "legacy_{t}"{order}'))
+            conn.execute(text(f'DROP TABLE "legacy_{t}"'))
 
 
 def now() -> str:
@@ -64,6 +85,7 @@ def hash_key(key: str) -> str:
 
 
 def _event_out(r: dict[str, Any]) -> dict[str, Any]:
+    r.pop("seq", None)
     r["reasons"] = json.loads(r["reasons"] or "[]")
     r["findings"] = json.loads(r["findings"] or "[]")
     r["tool_args"] = json.loads(r["tool_args"]) if r.get("tool_args") else None
@@ -73,36 +95,34 @@ def _event_out(r: dict[str, Any]) -> dict[str, Any]:
     return r
 
 
+def _q(sql: str, args: tuple) -> tuple[str, dict[str, Any]]:
+    """`?` placeholders → named parameters."""
+    params = {f"p{i}": v for i, v in enumerate(args)}
+    it = iter(range(len(args)))
+    return re.sub(r"\?", lambda _m: f":p{next(it)}", sql), params
+
+
+class Done:
+    """Result of a write: how many rows it touched."""
+    def __init__(self, rowcount: int) -> None:
+        self.rowcount = rowcount
+
+
 class Store:
     def __init__(self, path: str = ":memory:") -> None:
-        self._db = sqlite3.connect(path, check_same_thread=False)
-        self._db.row_factory = sqlite3.Row
-        self._lock = threading.Lock()
-        with self._lock:
-            self._db.executescript(SCHEMA)
-            self._migrate()
-            self._db.commit()
+        self.engine = make_engine(path)
+        self.dialect = self.engine.dialect.name
+        migrate(self.engine)
 
-    def _migrate(self) -> None:
-        """Add columns that v0.1 databases lack. (Alembic replaces this in Phase 4.)"""
-        cols = {r["name"] for r in self._db.execute("PRAGMA table_info(events)").fetchall()}
-        if "findings" not in cols:
-            self._db.execute("ALTER TABLE events ADD COLUMN findings TEXT")
-        for col in ("tool_name", "tool_args"):
-            if col not in cols:
-                self._db.execute(f"ALTER TABLE events ADD COLUMN {col} TEXT")
-        if "escalated" not in cols:
-            self._db.execute("ALTER TABLE events ADD COLUMN escalated INTEGER NOT NULL DEFAULT 0")
-
-    def _exec(self, sql: str, args: tuple = ()) -> sqlite3.Cursor:
-        with self._lock:
-            cur = self._db.execute(sql, args)
-            self._db.commit()
-            return cur
+    def _exec(self, sql: str, args: tuple = ()) -> "Done":
+        s, p = _q(sql, args)
+        with self.engine.begin() as c:
+            return Done(c.execute(text(s), p).rowcount)
 
     def _all(self, sql: str, args: tuple = ()) -> list[dict[str, Any]]:
-        with self._lock:
-            return [dict(r) for r in self._db.execute(sql, args).fetchall()]
+        s, p = _q(sql, args)
+        with self.engine.connect() as c:
+            return [dict(r._mapping) for r in c.execute(text(s), p)]
 
     def _one(self, sql: str, args: tuple = ()) -> dict[str, Any] | None:
         rows = self._all(sql, args)
@@ -142,7 +162,7 @@ class Store:
 
     def list_keys(self, tenant_id: str) -> list[dict[str, Any]]:
         return [{**r, "revoked": bool(r["revoked"])} for r in self._all(
-            "SELECT prefix, created_at, revoked FROM api_keys WHERE tenant_id=? ORDER BY created_at DESC, rowid DESC",
+            "SELECT prefix, created_at, revoked FROM api_keys WHERE tenant_id=? ORDER BY created_at DESC",
             (tenant_id,))]
 
     # ---- events ------------------------------------------------------------
@@ -165,20 +185,20 @@ class Store:
         if action:
             sql += " AND action=?"
             args.append(action)
-        sql += " ORDER BY created_at DESC, rowid DESC LIMIT ?"
+        sql += " ORDER BY seq DESC LIMIT ?"
         args.append(min(limit, 500))
         return [_event_out(r) for r in self._all(sql, tuple(args))]
 
     def events_since(self, tenant_id: str, hours: int, limit: int = 5000) -> list[dict[str, Any]]:
         since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(timespec="seconds")
         return [_event_out(r) for r in self._all(
-            "SELECT * FROM events WHERE tenant_id=? AND created_at>=? ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            "SELECT * FROM events WHERE tenant_id=? AND created_at>=? ORDER BY seq DESC LIMIT ?",
             (tenant_id, since, limit))]
 
     def list_requests(self, tenant_id: str, limit: int = 30) -> list[dict[str, Any]]:
         """Recent requests (one proxied call = up to several checks), newest first."""
         ids = [r["request_id"] for r in self._all(
-            "SELECT request_id FROM events WHERE tenant_id=? GROUP BY request_id ORDER BY MAX(rowid) DESC LIMIT ?",
+            "SELECT request_id FROM events WHERE tenant_id=? GROUP BY request_id ORDER BY MAX(seq) DESC LIMIT ?",
             (tenant_id, min(limit, 200)))]
         out = []
         for rid in ids:
@@ -190,7 +210,7 @@ class Store:
 
     def request_events(self, tenant_id: str, request_id: str) -> list[dict[str, Any]]:
         return [_event_out(r) for r in self._all(
-            "SELECT * FROM events WHERE tenant_id=? AND request_id=? ORDER BY created_at, rowid", (tenant_id, request_id))]
+            "SELECT * FROM events WHERE tenant_id=? AND request_id=? ORDER BY seq", (tenant_id, request_id))]
 
     def get_event(self, tenant_id: str, event_id: str) -> dict[str, Any] | None:
         row = self._one("SELECT * FROM events WHERE id=? AND tenant_id=?", (event_id, tenant_id))
@@ -284,7 +304,7 @@ class Store:
         return row["count"] if row else 0
 
     def record_escalation(self, tenant_id: str) -> None:
-        self._exec("INSERT INTO escalations VALUES (?,?,1) ON CONFLICT(tenant_id, day) DO UPDATE SET count=count+1",
+        self._exec("INSERT INTO escalations VALUES (?,?,1) ON CONFLICT(tenant_id, day) DO UPDATE SET count=escalations.count+1",
                    (tenant_id, now()[:10]))
 
     # ---- agent inbox and background jobs (Phase 3) -------------------------------
@@ -296,12 +316,13 @@ class Store:
                      dedupe_key: str) -> str | None:
         """Insert a pending proposal. Returns None if the same proposal was already made (any status)."""
         pid = new_id("prop")
-        cur = self._exec("INSERT OR IGNORE INTO proposals (id,tenant_id,kind,title,summary,body,dedupe_key,created_at)"
-                         " VALUES (?,?,?,?,?,?,?,?)", (pid, tenant_id, kind, title, summary, json.dumps(body), dedupe_key, now()))
+        cur = self._exec("INSERT INTO proposals (id,tenant_id,kind,title,summary,body,dedupe_key,created_at)"
+                         " VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (tenant_id, dedupe_key) DO NOTHING", (pid, tenant_id, kind, title, summary, json.dumps(body), dedupe_key, now()))
         return pid if cur.rowcount == 1 else None
 
     @staticmethod
     def _proposal_out(r: dict[str, Any]) -> dict[str, Any]:
+        r.pop("seq", None)
         r["body"] = json.loads(r["body"])
         r["edited"] = bool(r["edited"])
         return r
@@ -311,7 +332,7 @@ class Store:
         if status:
             sql += " AND status=?"
             args.append(status)
-        return [self._proposal_out(r) for r in self._all(sql + " ORDER BY created_at DESC, rowid DESC", tuple(args))]
+        return [self._proposal_out(r) for r in self._all(sql + " ORDER BY seq DESC", tuple(args))]
 
     def get_proposal(self, tenant_id: str, proposal_id: str) -> dict[str, Any] | None:
         r = self._one("SELECT * FROM proposals WHERE id=? AND tenant_id=?", (proposal_id, tenant_id))
@@ -340,6 +361,7 @@ class Store:
 
     @staticmethod
     def _job_out(r: dict[str, Any]) -> dict[str, Any]:
+        r.pop("seq", None)
         r["params"] = json.loads(r["params"] or "{}")
         r["result"] = json.loads(r["result"]) if r["result"] else None
         return r
@@ -353,17 +375,14 @@ class Store:
         if kind:
             sql += " AND kind=?"
             args.append(kind)
-        return [self._job_out(r) for r in self._all(sql + " ORDER BY created_at DESC, rowid DESC LIMIT ?", (*args, limit))]
+        return [self._job_out(r) for r in self._all(sql + " ORDER BY seq DESC LIMIT ?", (*args, limit))]
 
     def claim_job(self) -> dict[str, Any] | None:
-        """Take the oldest queued job (one worker at a time per job)."""
-        with self._lock:
-            row = self._db.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY created_at, rowid LIMIT 1").fetchone()
-            if not row:
-                return None
-            cur = self._db.execute("UPDATE jobs SET status='running', started_at=? WHERE id=? AND status='queued'", (now(), row["id"]))
-            self._db.commit()
-            return self._job_out(dict(row)) if cur.rowcount == 1 else None
+        """Take the oldest queued job. The conditional UPDATE means two workers can never both get it."""
+        for row in self._all("SELECT * FROM jobs WHERE status='queued' ORDER BY seq LIMIT 5"):
+            if self._exec("UPDATE jobs SET status='running', started_at=? WHERE id=? AND status='queued'", (now(), row["id"])).rowcount == 1:
+                return self._job_out(row)
+        return None
 
     def finish_job(self, job_id: str, result: dict[str, Any] | None, error: str | None = None) -> None:
         self._exec("UPDATE jobs SET status=?, result=?, error=?, finished_at=? WHERE id=?",

@@ -69,7 +69,7 @@ async def main() -> None:
     backend = make_backend(settings)
     scan_every = float(os.environ.get("AGENTS_SCAN_INTERVAL_S", "900"))
     last_scan = 0.0
-    log.info("worker started: db=%s, scan every %.0fs", settings.db_path, scan_every)
+    log.info("worker started: db=%s, scan every %.0fs", store.engine.url.render_as_string(hide_password=True), scan_every)
     while True:
         await process_jobs(store, backend)
         if time.monotonic() - last_scan >= scan_every:

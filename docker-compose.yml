@@ -1,13 +1,15 @@
 # Dev stack: gateway + dashboard (http://localhost:3000) + slmesh-core (the mock until the real image exists) + Postgres + Redis.
 # Real core instead of the mock:  docker compose -f docker-compose.yml -f docker-compose.real.yml up
 # The gateway talks to core only through SLMESH_URL and CONTRACT.md.
-# Postgres and Redis are started now and used by the gateway from Phase 4 of PLAN.md.
+# The gateway and worker store data in Postgres (migrations run on start) and share the rate limit through Redis.
 services:
   gateway:
     build: .
     ports: ["8080:8080"]
     environment:
       GUARD_ADMIN_TOKEN: ${GUARD_ADMIN_TOKEN:-dev-admin-token-change-me}
+      GUARD_DATABASE_URL: postgresql://guard:${POSTGRES_PASSWORD:-guard-dev-only}@postgres:5432/guard
+      REDIS_URL: redis://redis:6379/0
       SLMESH_URL: ${SLMESH_URL:-http://slmesh-core:8000}
       SLMESH_SERVICE_TOKEN: ${SLMESH_SERVICE_TOKEN:-dev-service-token}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com}
@@ -28,10 +30,11 @@ services:
     build: .
     command: ["python", "-m", "guard.agents.worker"]
     environment:
+      GUARD_DATABASE_URL: postgresql://guard:${POSTGRES_PASSWORD:-guard-dev-only}@postgres:5432/guard
+      REDIS_URL: redis://redis:6379/0
       SLMESH_URL: ${SLMESH_URL:-http://slmesh-core:8000}
       SLMESH_SERVICE_TOKEN: ${SLMESH_SERVICE_TOKEN:-dev-service-token}
       AGENTS_SCAN_INTERVAL_S: ${AGENTS_SCAN_INTERVAL_S:-900}
-    volumes: ["guard-data:/data"]
     depends_on:
       gateway: {condition: service_healthy}
 
