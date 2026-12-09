@@ -124,6 +124,18 @@ CONTRACT_TARGET=http://localhost:8000 CONTRACT_TOKEN=$SLMESH_SERVICE_TOKEN pytes
 The mock (`mock_slmesh/`) is for development and tests, not a guard. See `tests/contract/README.md`.
 Postgres and Redis are started but not yet used by the gateway (PLAN.md, Phase 4).
 
+## Configuration added in v0.2
+
+| Variable | Meaning |
+|---|---|
+| `GUARD_DATABASE_URL` | `postgresql://…` (compose default) or a SQLite path; migrations run on start |
+| `REDIS_URL` | shared rate limiter; empty = in-process |
+| `GUARD_MASTER_KEY` | encrypts stored provider keys (`python -m guard.admin gen-master-key`) |
+| `GUARD_API_KEY_ROLE` | role of API keys: `agent` (default, proxy calls only) or `owner` (legacy) |
+| `GUARD_STREAM_MODE` | `live` (default) or `replay` |
+
+People sign in with email and password (`/v1/auth/login`); roles are owner, reviewer, viewer. Deployment: `docs/DEPLOY.md`. Load test: `python scripts/loadtest.py`.
+
 ## Tests
 
 ```bash

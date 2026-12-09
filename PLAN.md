@@ -1,6 +1,6 @@
 # PLAN.md: SLMesh Guard wrapper, v0.1 → v0.2
 
-Status: **Phases 1, 2 and 3 done, waiting for review.** Phase 4 not started.
+Status: **Phases 1–3 reviewed. Phase 4 done (with one open load-test item), waiting for review.**
 Branch: `wrapper-v0.2` (local only, never pushed). Core repo `All-Proj/slmesh` is never touched.
 
 ## 0. Baseline (verified 2026-12-09)
@@ -168,4 +168,19 @@ What was built (differences from the first plan are marked *changed*):
 | 1 Connect to core | **done, awaiting review** | 76 passed (16 original + 60 new); contract suite 33 pass over HTTP vs compose mock; `scripts/e2e_compose.sh` PASS |
 | 2 Dashboard | **done, awaiting review** | pytest 107 passed; web 41 passed (vitest), `tsc` clean, `vite build` ok; `scripts/e2e_demos.sh` PASS; mobile 375 px: no horizontal overflow on all 6 pages |
 | 3 Agentic features | **done, awaiting review** | pytest 131 passed (24 new); web 48 passed (7 new), `tsc` clean; `scripts/e2e_agents.sh` PASS against gateway + worker + mock core (red team 69%, 11/16, 0 false alarms; sandbox left 0 events); mobile 375 px no overflow on the 3 new pages |
-| 4 Harden and deploy | not started | |
+| 4 Harden and deploy | **done, awaiting review** | pytest 230 passed on SQLite, 231 on Postgres 16 + Redis 7; web 58 passed, `tsc` clean; ruff + mypy clean; compose (gateway, worker, dashboard, Postgres, Redis, core mock) up, `e2e_compose.sh`, `e2e_demos.sh`, `e2e_agents.sh` PASS; login + Data & privacy checked in the browser |
+
+### Phase 4 results
+
+| Item | Done |
+|---|---|
+| 13 Postgres, Alembic, Redis limiter | `guard/migrations` 0001–0004, run on start; SQLite dev data carried over; same suite passes on both DBs; shared limiter test with Redis |
+| 14 Streaming | live SSE, sentence release with holdback, fast checks (no escalation), tool calls buffered, final whole-answer check; `GUARD_STREAM_MODE=replay` fallback |
+| 15 Provider keys | envelope encryption, `GUARD_MASTER_KEY`, rotation command, never logged or returned |
+| 16 Users and roles | argon2 login, cookie sessions + CSRF header, owner/reviewer/viewer, API keys are `agent` only by default, audit log with real actor |
+| 17 Data controls | retention per workspace (daily purge), delete-my-data with name confirmation, training opt-in gates `/v1/labels/export` |
+| 18 CI + deploy | `.github/workflows/ci.yml` (ruff, mypy, pytest on SQLite and Postgres, contract over HTTP, web, compose e2e); `docker-compose.prod.yml` + Caddy TLS; `docs/DEPLOY.md` (workflow not yet run on GitHub: nothing is pushed) |
+| 19 Load test | `scripts/loadtest.py`, open loop, mock core + instant fake provider, 3 checks and 3 event writes per request |
+
+Load test, SQLite, one gateway process, 100 req/s: **p95 overhead 0.9 ms** (budget 20 ms), ceiling about 175 req/s.
+**Open:** on Postgres the gateway costs about 15 ms per request sequentially (6 queries, each its own connection checkout and commit, over a Docker-forwarded port on a Mac), and DB calls run on the event loop, so the 100 req/s row was not measured: the paced run hit refused connections within seconds and I did not find the cause. Next step: run store calls off the loop and batch the per-request queries, then re-measure on a Linux VM with a local Postgres.
