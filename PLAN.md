@@ -1,6 +1,6 @@
 # PLAN.md: SLMesh Guard wrapper, v0.1 → v0.2
 
-Status: **Phase 1 done, waiting for review.** Phase 2 not started.
+Status: **Phases 1 and 2 done, waiting for review.** Phase 3 not started.
 Branch: `wrapper-v0.2` (local only, never pushed). Core repo `All-Proj/slmesh` is never touched.
 
 ## 0. Baseline (verified 2026-12-09)
@@ -154,6 +154,6 @@ see Q5). Backend tests for each new endpoint.
 |---|---|---|
 | 0 Baseline + plan | done (plan awaiting review) | 16 passed |
 | 1 Connect to core | **done, awaiting review** | 76 passed (16 original + 60 new); contract suite 33 pass over HTTP vs compose mock; `scripts/e2e_compose.sh` PASS |
-| 2 Dashboard | not started | |
+| 2 Dashboard | **done, awaiting review** | pytest 107 passed; web 41 passed (vitest), `tsc` clean, `vite build` ok; `scripts/e2e_demos.sh` PASS; mobile 375 px: no horizontal overflow on all 6 pages |
 | 3 Agentic features | not started | |
 | 4 Harden and deploy | not started | |

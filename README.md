@@ -70,6 +70,10 @@ approves it (`POST /v1/holds/{id}/approve`), and the agent retries with
 | `POST /v1/messages` | Anthropic-compatible proxy |
 | `POST /v1/guard/check` | Check one piece of text or one tool call directly |
 | `GET /v1/events`, `GET /v1/events/{id}`, `GET /v1/stats?range=24h` | Dashboard feed and totals. Events carry `decided_by` (cheap, slm, big, rule, none), `model_version`, `explanation`, `findings` |
+| `GET/POST/DELETE /v1/keys` | List, create (shown once) and revoke API keys |
+| `GET /v1/policy/yaml`, `POST /v1/policy/validate`, `/build`, `/preview`, `GET /suggest` | Policy editor: validate YAML, add a plain-English rule, replay 7 days, suggest rules from an event |
+| `GET /v1/requests`, `GET /v1/requests/{id}` | Agent trace |
+| `GET /v1/demo`, `POST /v1/demo/{scenario}` | Demo scenarios (agent `demo:<name>`) |
 | `GET /v1/guard/model` | Live model version, core health, share of checks per node |
 | `POST /v1/events/{id}/feedback` | `false_alarm` / `missed` / `correct` → labeling queue |
 | `GET /v1/labels`, `POST /v1/labels/{id}/approve` | A person reviews labels before training |
@@ -85,6 +89,15 @@ approves it (`POST /v1/holds/{id}/approve`), and the agent retries with
 - **Names masked in logs** via SLMesh `name` spans: S5 leaked 84 of 84 names without a cue.
 - **Probabilities, not stated confidence**: RQ1 found verbalised confidence near chance.
 - **Fail mode per tenant**: `open` keeps agents running if SLMesh is down; `closed` blocks.
+
+## Dashboard
+
+`docker compose up -d --build` serves it at http://localhost:3000 (nginx, proxying `/v1` to the gateway).
+Sign in with a workspace key. Create one with `python -m guard.admin create-tenant "Name"`.
+For development: `cd web && npm install && npm run dev` (http://localhost:5173, proxies to the gateway on :8080).
+`npm test` runs the component tests, `npm run build` type-checks and builds.
+`node_modules` is `node_modules.nosync` plus a symlink, so iCloud does not sync it.
+`scripts/e2e_demos.sh` runs the four demo scenarios against the running stack.
 
 ## Plug in SLMesh core
 
@@ -117,4 +130,4 @@ the SLMesh HTTP contract (masking before send, escalation budget, name masking).
 - SQLite and an in-memory rate limiter: one gateway process. Move to Postgres and Redis to scale out.
 - Provider keys come from a header or an environment variable named per tenant; no key vault yet.
 - Only messages added since the last assistant turn are checked, so the full history is not re-scanned.
-- The dashboard UI is not in this repo; it reads the API above (designs are on the canvas).
+- Dashboard sign-in is a workspace API key held in the browser tab's memory (reload signs out). Real login and roles come in Phase 4.

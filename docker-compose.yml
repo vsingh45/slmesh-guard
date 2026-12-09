@@ -1,4 +1,4 @@
-# Dev stack: gateway + slmesh-core (the mock until the real image exists) + Postgres + Redis.
+# Dev stack: gateway + dashboard (http://localhost:3000) + slmesh-core (the mock until the real image exists) + Postgres + Redis.
 # Real core instead of the mock:  docker compose -f docker-compose.yml -f docker-compose.real.yml up
 # The gateway talks to core only through SLMESH_URL and CONTRACT.md.
 # Postgres and Redis are started now and used by the gateway from Phase 4 of PLAN.md.
@@ -22,6 +22,12 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  dashboard:
+    build: ./web
+    ports: ["3000:3000"]
+    depends_on:
+      gateway: {condition: service_healthy}
 
   slmesh-core:
     image: slmesh-core-mock
