@@ -39,7 +39,19 @@ class SLMeshHTTPClient:
             raise GuardUnavailable(str(e)) from e
         if r.status_code != 200:
             raise GuardUnavailable(f"SLMesh answered {r.status_code}")
-        return CheckResult.model_validate(r.json())
+        try:
+            return CheckResult.model_validate(r.json())
+        except ValueError as e:  # not JSON, or not the contract's shape (both are ValueError)
+            raise GuardUnavailable(f"SLMesh sent an invalid answer: {e}") from e
+
+    async def health(self, timeout_s: float = 1.0) -> dict | None:
+        """GET /v1/health. None if the core is unreachable or unhealthy."""
+        try:
+            r = await self._client.get(f"{self.base_url}/v1/health", timeout=timeout_s)
+            data = r.json()
+        except (httpx.HTTPError, ValueError):
+            return None
+        return data if r.status_code == 200 and data.get("status") == "ok" else None
 
 
 _INJECTION = [
@@ -80,6 +92,9 @@ class LocalRulesBackend:
     """Pattern rules standing in for SLMesh. Reports node='cheap'."""
 
     model_version = "local-rules-0"
+
+    async def health(self, timeout_s: float = 1.0) -> dict | None:
+        return {"status": "ok", "model_version": self.model_version}
 
     async def check(self, req: CheckRequest) -> CheckResult:
         t0 = time.perf_counter()
