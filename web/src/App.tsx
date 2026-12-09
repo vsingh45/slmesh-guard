@@ -1,0 +1,29 @@
+import { Route, Routes } from "react-router-dom";
+import { useAuth } from "./auth";
+import { Layout } from "./components/Layout";
+import { Approvals } from "./pages/Approvals";
+import { Labels } from "./pages/Labels";
+import { Login } from "./pages/Login";
+import { Overview } from "./pages/Overview";
+import { Policies } from "./pages/Policies";
+import { Setup } from "./pages/Setup";
+import { Trace } from "./pages/Trace";
+
+export function App() {
+  const { signedIn } = useAuth();
+  if (!signedIn) return <Login />;
+  return (
+    <Routes>
+      <Route element={<Layout />}>
+        <Route index element={<Overview />} />
+        <Route path="trace" element={<Trace />} />
+        <Route path="trace/:requestId" element={<Trace />} />
+        <Route path="approvals" element={<Approvals />} />
+        <Route path="labels" element={<Labels />} />
+        <Route path="policies" element={<Policies />} />
+        <Route path="setup" element={<Setup />} />
+        <Route path="*" element={<Overview />} />
+      </Route>
+    </Routes>
+  );
+}
