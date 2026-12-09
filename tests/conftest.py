@@ -22,9 +22,15 @@ class FakeUpstream:
     def __init__(self) -> None:
         self.calls: list[dict] = []
         self.reply: dict = {}
+        self.sse: list[str] | None = None   # raw SSE blocks; when set, the provider answers with a stream
+        self.status = 200
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.calls.append({"url": str(request.url), "headers": dict(request.headers), "body": json.loads(request.content)})
+        if self.status != 200:
+            return httpx.Response(self.status, json={"error": {"message": "provider says no"}})
+        if self.sse is not None and json.loads(request.content).get("stream"):
+            return httpx.Response(200, content="".join(self.sse).encode(), headers={"content-type": "text/event-stream"})
         return httpx.Response(200, json=self.reply)
 
 
@@ -49,12 +55,12 @@ def new_store() -> Store:
     return Store(f"{url}{'&' if '?' in url else '?'}options=-csearch_path%3D{schema}")
 
 
-def make_client(upstream: FakeUpstream, policy_path: str | None = None, backend=None, opt_in: bool = False):
+def make_client(upstream: FakeUpstream, policy_path: str | None = None, backend=None, opt_in: bool = False, **settings):
     store = new_store()
     policy = (ROOT / policy_path).read_text() if policy_path else ""
     tid = store.create_tenant("Test", policy, training_opt_in=opt_in)
     key = store.create_api_key(tid)
-    app = create_app(Settings(db_path=":memory:", admin_token="admin-secret"), backend=backend or LocalRulesBackend(),
+    app = create_app(Settings(db_path=":memory:", admin_token="admin-secret", **settings), backend=backend or LocalRulesBackend(),
                      upstream_client=httpx.AsyncClient(transport=httpx.MockTransport(upstream.handler)), store=store)
     client = TestClient(app)
     client.headers.update({"Authorization": f"Bearer {key}", "X-Upstream-Authorization": "Bearer sk-provider-test"})

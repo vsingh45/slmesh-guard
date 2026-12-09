@@ -23,6 +23,16 @@ def provider_key(request: Request, tenant: Tenant, provider: str) -> str:
     return key
 
 
+def upstream_headers(request: Request, provider: str, key: str) -> dict[str, str]:
+    headers = {k: v for k, v in request.headers.items() if k.lower() in _PASS_HEADERS}
+    if provider == "openai":
+        headers["authorization"] = f"Bearer {key}"
+    else:
+        headers["x-api-key"] = key
+        headers.setdefault("anthropic-version", "2023-06-01")
+    return headers
+
+
 async def forward(client: httpx.AsyncClient, request: Request, url: str, body: dict, provider: str, key: str,
                   timeout: float) -> dict:
     headers = {k: v for k, v in request.headers.items() if k.lower() in _PASS_HEADERS}

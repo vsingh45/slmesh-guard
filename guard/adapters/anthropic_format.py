@@ -97,3 +97,92 @@ async def as_sse(data: dict) -> AsyncIterator[bytes]:
     yield ev("message_delta", {"type": "message_delta", "delta": {"stop_reason": data.get("stop_reason"), "stop_sequence": None},
                                "usage": {"output_tokens": data.get("usage", {}).get("output_tokens", 0)}})
     yield ev("message_stop", {"type": "message_stop"})
+
+
+async def guard_stream(guard: Guard, ctx: RequestContext, upstream: Any) -> AsyncIterator[bytes]:
+    """Live Anthropic stream. Text blocks go through TextGate; tool_use blocks are buffered and checked whole."""
+    from ..streaming import TextGate, sse
+    out_index = 0
+    mapping: dict[int, int] = {}
+    kinds: dict[int, str] = {}
+    gates: dict[int, TextGate] = {}
+    tools: dict[int, dict[str, Any]] = {}
+    notes: list[str] = []
+    kept_tool = False
+
+    def ev(name: str, payload: dict) -> bytes:
+        return sse(payload, name)
+
+    def text_delta(i: int, text: str) -> bytes:
+        return ev("content_block_delta", {"type": "content_block_delta", "index": i, "delta": {"type": "text_delta", "text": text}})
+
+    try:
+        async for name, raw in upstream.events():
+            try:
+                d = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            t = d.get("type") or name
+            i = d.get("index")
+            if t == "content_block_start":
+                block = d.get("content_block") or {}
+                kinds[i] = block.get("type", "other")
+                if kinds[i] == "tool_use":
+                    tools[i] = {"block": block, "json": ""}
+                    continue
+                mapping[i] = out_index
+                out_index += 1
+                if kinds[i] == "text":
+                    gates[i] = TextGate(guard, ctx)
+                yield ev(t, {**d, "index": mapping[i]})
+            elif t == "content_block_delta":
+                delta = d.get("delta") or {}
+                if kinds.get(i) == "tool_use":
+                    tools[i]["json"] += delta.get("partial_json", "")
+                elif kinds.get(i) == "text":
+                    gate = gates[i]
+                    for text in await gate.feed(delta.get("text", "")):
+                        yield text_delta(mapping[i], text)
+                    if gate.stopped:
+                        yield ev("content_block_stop", {"type": "content_block_stop", "index": mapping[i]})
+                        yield ev("message_delta", {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 0}})
+                        yield ev("message_stop", {"type": "message_stop"})
+                        return
+                else:
+                    yield ev(t, {**d, "index": mapping.get(i, i)})
+            elif t == "content_block_stop":
+                if kinds.get(i) == "tool_use":
+                    tl = tools[i]
+                    try:
+                        args = json.loads(tl["json"] or "{}")
+                    except json.JSONDecodeError:
+                        args = {"_raw": tl["json"]}
+                    res = await guard.check(ctx, Stage.TOOL_CALL, "", ToolInfo(name=tl["block"].get("name", "?"), arguments=args))
+                    if res.decision.action in (Action.BLOCK, Action.HOLD):
+                        notes.append(notice(res.decision, f"call to {tl['block'].get('name')}"))
+                        continue
+                    kept_tool = True
+                    mapping[i] = out_index
+                    out_index += 1
+                    yield ev("content_block_start", {"type": "content_block_start", "index": mapping[i], "content_block": {**tl["block"], "input": {}}})
+                    yield ev("content_block_delta", {"type": "content_block_delta", "index": mapping[i], "delta": {"type": "input_json_delta", "partial_json": tl["json"] or "{}"}})
+                    yield ev(t, {"type": t, "index": mapping[i]})
+                    continue
+                if kinds.get(i) == "text":
+                    for text in await gates[i].finish():
+                        yield text_delta(mapping[i], text)
+                yield ev(t, {**d, "index": mapping.get(i, i)})
+            elif t == "message_delta":
+                if notes:
+                    n = out_index
+                    out_index += 1
+                    yield ev("content_block_start", {"type": "content_block_start", "index": n, "content_block": {"type": "text", "text": ""}})
+                    yield text_delta(n, "\n".join(notes))
+                    yield ev("content_block_stop", {"type": "content_block_stop", "index": n})
+                    if not kept_tool:
+                        d = {**d, "delta": {**d.get("delta", {}), "stop_reason": "end_turn"}}
+                yield ev(t, d)
+            else:
+                yield ev(name or t, d)
+    finally:
+        await upstream.close()

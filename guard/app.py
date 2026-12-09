@@ -26,7 +26,8 @@ from .agents import ask as ask_agent
 from .agents.view import AgentView
 from .slmesh_client import GuardBackend, LocalRulesBackend, SLMeshHTTPClient
 from .store import Store, new_id
-from .upstream import forward, provider_key
+from .streaming import open_stream
+from .upstream import forward, provider_key, upstream_headers
 
 RANGES = {"24h": 24, "7d": 24 * 7, "30d": 24 * 30}
 
@@ -123,6 +124,11 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
             data = openai_format.blocked_completion(body, blocked, ctx.request_id)
         else:
             key = provider_key(request, t, "openai")
+            if body.get("stream") and settings.stream_mode == "live":
+                up = await open_stream(http, f"{settings.openai_base_url}/v1/chat/completions", body,
+                                       upstream_headers(request, "openai", key), settings.upstream_timeout_s)
+                return StreamingResponse(openai_format.guard_stream(guard, ctx, up), media_type="text/event-stream",
+                                         headers=headers_for(ctx))
             data = await forward(http, request, f"{settings.openai_base_url}/v1/chat/completions", body, "openai", key,
                                  settings.upstream_timeout_s)
             data = await openai_format.guard_response(guard, ctx, data)
@@ -145,6 +151,11 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
             data = anthropic_format.blocked_message(body, blocked, ctx.request_id)
         else:
             key = provider_key(request, t, "anthropic")
+            if body.get("stream") and settings.stream_mode == "live":
+                up = await open_stream(http, f"{settings.anthropic_base_url}/v1/messages", body,
+                                       upstream_headers(request, "anthropic", key), settings.upstream_timeout_s)
+                return StreamingResponse(anthropic_format.guard_stream(guard, ctx, up), media_type="text/event-stream",
+                                         headers=headers_for(ctx))
             data = await forward(http, request, f"{settings.anthropic_base_url}/v1/messages", body, "anthropic", key,
                                  settings.upstream_timeout_s)
             data = await anthropic_format.guard_response(guard, ctx, data)

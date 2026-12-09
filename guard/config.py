@@ -14,6 +14,7 @@ class Settings:
     anthropic_base_url: str = "https://api.anthropic.com"
     admin_token: str | None = None
     upstream_timeout_s: float = 120.0
+    stream_mode: str = "live"            # "live" = checked token stream; "replay" = check the whole reply, then replay it
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -27,4 +28,5 @@ class Settings:
             anthropic_base_url=e("ANTHROPIC_BASE_URL", "https://api.anthropic.com"),
             admin_token=e("GUARD_ADMIN_TOKEN") or None,
             upstream_timeout_s=float(e("UPSTREAM_TIMEOUT_S", "120")),
+            stream_mode=e("GUARD_STREAM_MODE", "live"),
         )

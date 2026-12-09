@@ -113,3 +113,76 @@ async def as_sse(data: dict) -> AsyncIterator[bytes]:
         end = {**base, "choices": [{"index": choice.get("index", 0), "delta": {}, "finish_reason": choice.get("finish_reason")}]}
         yield f"data: {json.dumps(end)}\n\n".encode()
     yield b"data: [DONE]\n\n"
+
+
+async def guard_stream(guard: Guard, ctx: RequestContext, upstream: Any) -> AsyncIterator[bytes]:
+    """Live OpenAI stream: text sentence by sentence through TextGate, tool calls buffered and checked whole."""
+    from ..streaming import TextGate, sse
+    gates: dict[int, TextGate] = {}
+    calls: dict[tuple[int, int], dict[str, Any]] = {}
+    base: dict[str, Any] = {}
+
+    def chunk(idx: int, delta: dict, finish: str | None = None) -> bytes:
+        return sse({**base, "choices": [{"index": idx, "delta": delta, "finish_reason": finish}]})
+
+    try:
+        async for _name, raw in upstream.events():
+            if raw.strip() == "[DONE]":
+                break
+            try:
+                data = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            base = {k: data.get(k) for k in ("id", "object", "created", "model") if k in data}
+            choices = data.get("choices") or []
+            if not choices:
+                yield sse(data)  # usage-only chunk and the like
+                continue
+            for ch in choices:
+                idx = ch.get("index", 0)
+                gate = gates.setdefault(idx, TextGate(guard, ctx))
+                delta = ch.get("delta") or {}
+                if delta.get("role") and not delta.get("content") and not delta.get("tool_calls"):
+                    yield chunk(idx, {"role": delta["role"]})
+                for tc in delta.get("tool_calls") or []:
+                    c = calls.setdefault((idx, tc.get("index", 0)), {"id": None, "name": "", "args": ""})
+                    c["id"] = tc.get("id") or c["id"]
+                    fn = tc.get("function") or {}
+                    c["name"] += fn.get("name") or ""
+                    c["args"] += fn.get("arguments") or ""
+                if delta.get("content"):
+                    for text in await gate.feed(delta["content"]):
+                        yield chunk(idx, {"content": text})
+                if gate.stopped:
+                    yield chunk(idx, {}, "stop")
+                    yield b"data: [DONE]\n\n"
+                    return
+                if ch.get("finish_reason"):
+                    finish = ch["finish_reason"]
+                    for text in await gate.finish():
+                        yield chunk(idx, {"content": text})
+                    kept, notes = [], []
+                    for (ci, ti), c in sorted(calls.items()):
+                        if ci != idx:
+                            continue
+                        try:
+                            args = json.loads(c["args"] or "{}")
+                        except json.JSONDecodeError:
+                            args = {"_raw": c["args"]}
+                        res = await guard.check(ctx, Stage.TOOL_CALL, "", ToolInfo(name=c["name"] or "?", arguments=args))
+                        if res.decision.action in (Action.BLOCK, Action.HOLD):
+                            notes.append(notice(res.decision, f"call to {c['name']}"))
+                        else:
+                            kept.append((ti, c))
+                    if kept:
+                        yield chunk(idx, {"tool_calls": [{"index": n, "id": c["id"], "type": "function",
+                                                           "function": {"name": c["name"], "arguments": c["args"]}}
+                                                          for n, (_ti, c) in enumerate(kept)]})
+                    if notes:
+                        yield chunk(idx, {"content": "\n".join(notes)})
+                    if calls and not kept:
+                        finish = "stop"
+                    yield chunk(idx, {}, finish)
+    finally:
+        await upstream.close()
+    yield b"data: [DONE]\n\n"

@@ -129,8 +129,8 @@ def test_auth_and_rate_limit(make, upstream):
     assert codes.count(429) >= 1
 
 
-def test_streaming_replays_checked_answer(make, upstream):
-    client, _, _ = make(upstream)
+def test_replay_mode_checks_the_whole_reply_then_replays_it(make, upstream):
+    client, _, _ = make(upstream, stream_mode="replay")
     upstream.reply = openai_reply("All good.")
     r = client.post("/v1/chat/completions", json={"model": "m", "stream": True,
                                                   "messages": [{"role": "user", "content": "hi"}]})

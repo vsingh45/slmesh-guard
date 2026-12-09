@@ -42,16 +42,19 @@ class Guard:
         self.backend = backend
         self.store = store
 
-    async def check(self, ctx: RequestContext, stage: Stage, text: str, tool: ToolInfo | None = None) -> StageResult:
+    async def check(self, ctx: RequestContext, stage: Stage, text: str, tool: ToolInfo | None = None,
+                    fast: bool = False) -> StageResult:
+        """`fast` is for streaming sentences: no big-model escalation, a short deadline, and clean results are not logged."""
         policy = ctx.policy
         t0 = time.perf_counter()
         masked = ctx.vault.mask(text)
         masked_tool = ToolInfo(name=tool.name, arguments=ctx.vault.mask_obj(tool.arguments)) if tool else None
-        allow_escalation = self.store.escalations_today(ctx.tenant_id) < policy.escalation_daily_cap
+        allow_escalation = not fast and self.store.escalations_today(ctx.tenant_id) < policy.escalation_daily_cap
 
         req = CheckRequest(request_id=ctx.request_id, tenant_id=ctx.tenant_id, stage=stage,
                            text=masked if not tool else args_to_text(masked_tool.name, masked_tool.arguments),
-                           tool=masked_tool, allow_escalation=allow_escalation, deadline_ms=policy.deadline_ms)
+                           tool=masked_tool, allow_escalation=allow_escalation,
+                           deadline_ms=min(policy.deadline_ms, 60) if fast else policy.deadline_ms)
         try:
             result = await self.backend.check(req)
             available = True
@@ -102,6 +105,9 @@ class Guard:
         top = max(decision.findings, key=lambda f: f.probability, default=None)
         log_text = ctx.vault.apply_spans(masked, name_spans, strip_kinds=set()) if not tool \
             else args_to_text(masked_tool.name, masked_tool.arguments)
+        if fast and decision.action in (Action.ALLOW, Action.LOG):
+            ctx.decisions.append(decision)
+            return StageResult(decision=decision, text=out_text)
         decision.event_id = self.store.add_event(
             tenant_id=ctx.tenant_id, request_id=ctx.request_id, agent=ctx.agent, stage=stage.value,
             action=decision.action.value, top_check=top.check if top else None, node=decision.node,
