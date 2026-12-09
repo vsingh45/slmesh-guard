@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS events (
   stage TEXT NOT NULL, action TEXT NOT NULL, top_check TEXT, node TEXT, probability REAL,
   latency_ms INTEGER, model_version TEXT, excerpt TEXT, reasons TEXT, explanation TEXT,
   guard_available INTEGER NOT NULL DEFAULT 1, feedback TEXT, created_at TEXT NOT NULL,
-  findings TEXT, escalated INTEGER NOT NULL DEFAULT 0);
+  findings TEXT, escalated INTEGER NOT NULL DEFAULT 0, tool_name TEXT, tool_args TEXT);
 CREATE INDEX IF NOT EXISTS events_tenant_time ON events(tenant_id, created_at);
 CREATE TABLE IF NOT EXISTS holds (
   id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, event_id TEXT NOT NULL, request_id TEXT NOT NULL,
@@ -57,6 +57,7 @@ def hash_key(key: str) -> str:
 def _event_out(r: dict[str, Any]) -> dict[str, Any]:
     r["reasons"] = json.loads(r["reasons"] or "[]")
     r["findings"] = json.loads(r["findings"] or "[]")
+    r["tool_args"] = json.loads(r["tool_args"]) if r.get("tool_args") else None
     r["escalated"] = bool(r["escalated"])
     r["guard_available"] = bool(r["guard_available"])
     r["decided_by"] = r["node"]  # the node that made the call: cheap, slm, big, rule (wrapper rule) or none
@@ -78,6 +79,9 @@ class Store:
         cols = {r["name"] for r in self._db.execute("PRAGMA table_info(events)").fetchall()}
         if "findings" not in cols:
             self._db.execute("ALTER TABLE events ADD COLUMN findings TEXT")
+        for col in ("tool_name", "tool_args"):
+            if col not in cols:
+                self._db.execute(f"ALTER TABLE events ADD COLUMN {col} TEXT")
         if "escalated" not in cols:
             self._db.execute("ALTER TABLE events ADD COLUMN escalated INTEGER NOT NULL DEFAULT 0")
 
@@ -120,8 +124,17 @@ class Store:
         row = self._one("SELECT tenant_id FROM api_keys WHERE key_hash=? AND revoked=0", (hash_key(key),))
         return self.get_tenant(row["tenant_id"]) if row else None
 
-    def revoke_key(self, prefix: str) -> None:
-        self._exec("UPDATE api_keys SET revoked=1 WHERE prefix=?", (prefix,))
+    def revoke_key(self, prefix: str, tenant_id: str | None = None) -> bool:
+        sql, args = "UPDATE api_keys SET revoked=1 WHERE prefix=? AND revoked=0", [prefix]
+        if tenant_id:
+            sql += " AND tenant_id=?"
+            args.append(tenant_id)
+        return self._exec(sql, tuple(args)).rowcount > 0
+
+    def list_keys(self, tenant_id: str) -> list[dict[str, Any]]:
+        return [{**r, "revoked": bool(r["revoked"])} for r in self._all(
+            "SELECT prefix, created_at, revoked FROM api_keys WHERE tenant_id=? ORDER BY created_at DESC, rowid DESC",
+            (tenant_id,))]
 
     # ---- events ------------------------------------------------------------
 
@@ -129,12 +142,13 @@ class Store:
         eid = new_id("evt")
         self._exec(
             "INSERT INTO events (id,tenant_id,request_id,agent,stage,action,top_check,node,probability,latency_ms,"
-            "model_version,excerpt,reasons,explanation,guard_available,created_at,findings,escalated)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "model_version,excerpt,reasons,explanation,guard_available,created_at,findings,escalated,tool_name,tool_args)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (eid, e["tenant_id"], e["request_id"], e.get("agent"), e["stage"], e["action"], e.get("top_check"),
              e.get("node"), e.get("probability"), e.get("latency_ms"), e.get("model_version"), e.get("excerpt"),
              json.dumps(e.get("reasons", [])), e.get("explanation"), int(e.get("guard_available", True)), now(),
-             json.dumps(e.get("findings", [])), int(e.get("escalated", False))))
+             json.dumps(e.get("findings", [])), int(e.get("escalated", False)), e.get("tool_name"),
+             json.dumps(e["tool_args"]) if e.get("tool_args") is not None else None))
         return eid
 
     def list_events(self, tenant_id: str, action: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
@@ -145,6 +159,29 @@ class Store:
         sql += " ORDER BY created_at DESC, rowid DESC LIMIT ?"
         args.append(min(limit, 500))
         return [_event_out(r) for r in self._all(sql, tuple(args))]
+
+    def events_since(self, tenant_id: str, hours: int, limit: int = 5000) -> list[dict[str, Any]]:
+        since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(timespec="seconds")
+        return [_event_out(r) for r in self._all(
+            "SELECT * FROM events WHERE tenant_id=? AND created_at>=? ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (tenant_id, since, limit))]
+
+    def list_requests(self, tenant_id: str, limit: int = 30) -> list[dict[str, Any]]:
+        """Recent requests (one proxied call = up to several checks), newest first."""
+        ids = [r["request_id"] for r in self._all(
+            "SELECT request_id FROM events WHERE tenant_id=? GROUP BY request_id ORDER BY MAX(rowid) DESC LIMIT ?",
+            (tenant_id, min(limit, 200)))]
+        out = []
+        for rid in ids:
+            evs = self.request_events(tenant_id, rid)
+            worst = max(evs, key=lambda e: ["allow", "log", "redact", "hold", "block"].index(e["action"]))
+            out.append({"request_id": rid, "agent": evs[0]["agent"], "started_at": evs[0]["created_at"],
+                        "checks": len(evs), "worst_action": worst["action"]})
+        return out
+
+    def request_events(self, tenant_id: str, request_id: str) -> list[dict[str, Any]]:
+        return [_event_out(r) for r in self._all(
+            "SELECT * FROM events WHERE tenant_id=? AND request_id=? ORDER BY created_at, rowid", (tenant_id, request_id))]
 
     def get_event(self, tenant_id: str, event_id: str) -> dict[str, Any] | None:
         row = self._one("SELECT * FROM events WHERE id=? AND tenant_id=?", (event_id, tenant_id))

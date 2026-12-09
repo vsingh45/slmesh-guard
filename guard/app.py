@@ -19,7 +19,9 @@ from .auth import RateLimiter, Tenant, bearer, load_tenant, require_admin
 from .config import Settings
 from .models import Action, Stage, ToolInfo
 from .pipeline import Guard, RequestContext, summarize
+from . import demo as demo_mod
 from .policy import Policy
+from . import policy_tools
 from .slmesh_client import GuardBackend, LocalRulesBackend, SLMeshHTTPClient
 from .store import Store, new_id
 from .upstream import forward, provider_key
@@ -37,6 +39,11 @@ class NewTenant(BaseModel):
 
 class Feedback(BaseModel):
     verdict: Literal["false_alarm", "missed", "correct"]
+
+
+class RuleIn(BaseModel):
+    sentence: str
+    base_yaml: str | None = None
 
 
 class DirectCheck(BaseModel):
@@ -228,6 +235,88 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
             raise HTTPException(422, f"policy not valid: {e}") from e
         store.set_policy(t.id, text)
         return {"status": "saved"}
+
+    @app.get("/v1/policy/yaml")
+    async def policy_yaml(request: Request):
+        t = tenant_of(request)
+        row = store.get_tenant(t.id)
+        text = row["policy_yaml"] or policy_tools.policy_to_yaml(t.policy)
+        return {"yaml": text, "is_default": not row["policy_yaml"]}
+
+    @app.post("/v1/policy/validate")
+    async def policy_validate(request: Request):
+        tenant_of(request)
+        return policy_tools.validate((await request.body()).decode())
+
+    @app.post("/v1/policy/build")
+    async def policy_build(request: Request, body: RuleIn):
+        t = tenant_of(request)
+        base = body.base_yaml if body.base_yaml is not None else (store.get_tenant(t.id)["policy_yaml"] or "")
+        try:
+            return policy_tools.apply_rule(base, body.sentence)
+        except policy_tools.RuleError as e:
+            raise HTTPException(422, str(e)) from e
+
+    @app.get("/v1/policy/suggest")
+    async def policy_suggest(request: Request, event_id: str):
+        t = tenant_of(request)
+        ev = store.get_event(t.id, event_id)
+        if not ev:
+            raise HTTPException(404, "event not found")
+        return {"sentences": policy_tools.suggest_rules(ev), "examples": policy_tools.EXAMPLES}
+
+    @app.post("/v1/policy/preview")
+    async def policy_preview(request: Request, days: int = 7):
+        t = tenant_of(request)
+        text = (await request.body()).decode()
+        v = policy_tools.validate(text)
+        if not v["valid"]:
+            raise HTTPException(422, f"policy not valid: {v['error']}")
+        events = store.events_since(t.id, 24 * min(max(days, 1), 30))
+        return policy_tools.preview(t.policy, Policy.from_yaml(text), events)
+
+    # ---- keys, traces, demos --------------------------------------------------
+
+    @app.get("/v1/keys")
+    async def list_keys(request: Request):
+        return store.list_keys(tenant_of(request).id)
+
+    @app.post("/v1/keys")
+    async def create_key(request: Request):
+        return {"api_key": store.create_api_key(tenant_of(request).id),
+                "note": "Copy it now. Only a hash is stored, so it can't be shown again."}
+
+    @app.delete("/v1/keys/{prefix}")
+    async def revoke_key(request: Request, prefix: str):
+        t = tenant_of(request)
+        if (bearer(request) or "").startswith(prefix):
+            raise HTTPException(409, "this is the key you are signed in with; create another first")
+        if not store.revoke_key(prefix, t.id):
+            raise HTTPException(404, "key not found or already revoked")
+        return {"prefix": prefix, "status": "revoked"}
+
+    @app.get("/v1/requests")
+    async def list_requests(request: Request, limit: int = 30):
+        return store.list_requests(tenant_of(request).id, limit)
+
+    @app.get("/v1/requests/{request_id}")
+    async def request_trace(request: Request, request_id: str):
+        evs = store.request_events(tenant_of(request).id, request_id)
+        if not evs:
+            raise HTTPException(404, "request not found")
+        return {"request_id": request_id, "agent": evs[0]["agent"], "events": evs}
+
+    @app.get("/v1/demo")
+    async def demo_list(request: Request):
+        tenant_of(request)
+        return [{"id": k, "title": v["title"], "blurb": v["blurb"]} for k, v in demo_mod.SCENARIOS.items()]
+
+    @app.post("/v1/demo/{scenario}")
+    async def demo_run(request: Request, scenario: str):
+        t = tenant_of(request)
+        if scenario not in demo_mod.SCENARIOS:
+            raise HTTPException(404, "unknown scenario")
+        return await demo_mod.run(guard, t.id, t.policy, scenario)
 
     # ---- admin ---------------------------------------------------------------
 

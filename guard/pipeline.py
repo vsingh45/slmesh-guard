@@ -110,7 +110,8 @@ class Guard:
             explanation=next((f.explanation for f in decision.findings if f.explanation), None),
             guard_available=decision.guard_available,
             findings=[f.model_dump(mode="json") for f in result.findings] if result else [],
-            escalated=bool(result and result.escalated))
+            escalated=bool(result and result.escalated),
+            tool_name=tool.name if tool else None, tool_args=masked_tool.arguments if tool else None)
         if decision.action == Action.HOLD and tool is not None:
             decision.hold_id = self.store.add_hold(ctx.tenant_id, decision.event_id, ctx.request_id, tool.name,
                                                    masked_tool.arguments, decision.reasons)
