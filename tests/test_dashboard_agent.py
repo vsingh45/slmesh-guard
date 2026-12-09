@@ -361,7 +361,7 @@ def test_today_is_computed_without_an_llm_and_points_at_what_needs_a_decision(ws
     t = c.get("/v1/today").json()
     assert t["needs_decision"]["holds"] == 1 and t["needs_decision"]["proposals"] == 1 and t["acted_24h"] == 7
     assert any("Most alerts came from support-bot" in n["text"] for n in t["notes"])
-    assert any("against about" in n["text"] for n in t["notes"])
+    assert any("quiet week before" in n["text"] for n in t["notes"])
 
 
 def test_briefing_run_is_shown_on_today_and_uses_the_same_limits(ws):

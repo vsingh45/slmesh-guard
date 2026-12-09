@@ -134,6 +134,8 @@ Postgres and Redis are started but not yet used by the gateway (PLAN.md, Phase 4
 | `GUARD_API_KEY_ROLE` | role of API keys: `agent` (default, proxy calls only) or `owner` (legacy) |
 | `GUARD_STREAM_MODE` | `live` (default) or `replay` |
 
+The dashboard agent (Setup → Dashboard agent, owner switch, off by default) uses the workspace's own stored provider key; set `GUARD_MASTER_KEY` on the gateway **and the worker**. Runs only read masked data and leave proposals; a person approves. See PLAN.md Phase 5.
+
 People sign in with email and password (`/v1/auth/login`); roles are owner, reviewer, viewer. Deployment: `docs/DEPLOY.md`. Load test: `python scripts/loadtest.py`.
 
 ## Tests

@@ -594,7 +594,7 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
         labels = store.list_labels(t.id, "pending")
         notes: list[dict[str, Any]] = []
         if acts(day) >= 3 and acts(day) >= 2 * max(prior, 1):
-            notes.append({"level": "warn", "text": f"{acts(day)} checks acted on something in the last 24 hours, against about {prior:.0f} a day before.", "link": "/"})
+            notes.append({"level": "warn", "text": f"The guard acted on {acts(day)} checks in the last 24 hours, " + (f"against about {prior:.0f} a day before." if prior >= 1 else "after a quiet week before."), "link": "/"})
         if day["unavailable"]:
             notes.append({"level": "warn", "text": f"The guard model was unavailable for {day['unavailable']} checks in the last 24 hours.", "link": "/"})
         top = Counter((e["agent"] or "unnamed") for e in store.events_since(t.id, 24, 2000) if e["action"] != "allow").most_common(1)

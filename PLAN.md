@@ -1,6 +1,6 @@
 # PLAN.md: SLMesh Guard wrapper, v0.1 → v0.2
 
-Status: **Phases 1–3 reviewed. Phase 4 done (with one open load-test item), waiting for review.**
+Status: **Phases 1–4 reviewed. Phase 5 (agentic dashboard) done, waiting for review.**
 Branch: `wrapper-v0.2` (local only, never pushed). Core repo `All-Proj/slmesh` is never touched.
 
 ## 0. Baseline (verified 2026-12-09)
@@ -128,7 +128,7 @@ What was built (differences from the first plan are marked *changed*):
 19. Load test (k6 or a pure-Python locust-free script, see Q5) against the mock: target gateway
     overhead <20 ms p95, measured as (gateway latency − direct upstream latency).
 
-### Phase 5 (proposed, not started): an agentic dashboard
+### Phase 5: an agentic dashboard — DONE
 
 Today the dashboard shows data and Phase 3 agents fill an inbox. The change: the dashboard starts from **what needs a decision**, and you work by stating a goal.
 
@@ -142,7 +142,23 @@ Hard rules (unchanged from the brief): agents run in the worker process through 
 
 Build order: (a) proposal model + goal runner with read-only tools, (b) Today briefing, (c) goal box UI, (d) contextual helpers, (e) run log and caps. Estimate: one phase, about the size of Phase 3, plus tests for every tool the agent can call and for "agent cannot write".
 
-**Decided 2026-12-09: option A (workspace's own key), default off, daily cap. Not started until you say go.** Original options: real planning needs an LLM. Phase 3 Ask is template-based and cannot do open goals. Options: (A) workspace's own provider key via the existing encrypted key store, so each customer pays for their own runs; (B) one Anthropic key owned by you for the product; (C) stay template-only and add more templates (cheap, limited). Recommendation: A, default off, with the daily cap.
+**Decided 2026-12-09: option A (workspace's own key), default off, daily cap. Built.** Original options: real planning needs an LLM. Phase 3 Ask is template-based and cannot do open goals. Options: (A) workspace's own provider key via the existing encrypted key store, so each customer pays for their own runs; (B) one Anthropic key owned by you for the product; (C) stay template-only and add more templates (cheap, limited). Recommendation: A, default off, with the daily cap.
+
+#### Phase 5 results
+
+| Piece | What exists |
+|---|---|
+| Today (home) | `GET /v1/today`: waiting-for-decision counts, 24 h vs prior week notes, top agent, guard-unavailable; computed with no LLM. Charts moved to `/overview` |
+| Goal box | on every page (Today, and helper buttons on Charts event detail, Approvals, Ops inbox, Red team); `POST /v1/agent/runs` (reviewer+), worker job `agent_goal` |
+| Tools | read-only: stats, search events, trace, event, policy, pending, `preview_rule` (7-day replay); one write: `propose_rule` → pending proposal (kind `agent_rule`, with replay evidence). `guard/agents/tools.py` cannot reach `set_policy`, approval, labels or keys (tests assert it) |
+| Approval | unchanged path: `inbox/{id}/approve`, owner only for rules; audit shows who proposed and who approved |
+| Model | the workspace's own stored key (OpenAI or Anthropic), opened only in the worker, never in prompts, runs, audit or API output (tests + e2e grep) |
+| Limits | 8 steps, 30k tokens per run, runs per day (20) and tokens per day (200k) per workspace, one run at a time, owner switch (off by default) |
+| Visibility | Agent runs page: steps in plain words, tokens, provider/model, proposals; briefing on Today (button, reviewer+) |
+| Data | runs counted, purged by retention, deleted with workspace data |
+| Prompt injection | event text is untrusted: system prompt says so, and the blast radius is a validated pending proposal a person must approve |
+
+Not done, on purpose: no automatic or scheduled briefings (each costs the customer money; button only); no tools that write anything else; no raw chat access (not stored). Open: model defaults (`claude-haiku-5-5`, `gpt-4o-mini`) are untested against the real providers because there is no key here; the adapters are covered by format tests only.
 
 ## 4. Open questions (need your answer before the phase that depends on them)
 
@@ -184,6 +200,7 @@ Build order: (a) proposal model + goal runner with read-only tools, (b) Today br
 | 1 Connect to core | **done, awaiting review** | 76 passed (16 original + 60 new); contract suite 33 pass over HTTP vs compose mock; `scripts/e2e_compose.sh` PASS |
 | 2 Dashboard | **done, awaiting review** | pytest 107 passed; web 41 passed (vitest), `tsc` clean, `vite build` ok; `scripts/e2e_demos.sh` PASS; mobile 375 px: no horizontal overflow on all 6 pages |
 | 3 Agentic features | **done, awaiting review** | pytest 131 passed (24 new); web 48 passed (7 new), `tsc` clean; `scripts/e2e_agents.sh` PASS against gateway + worker + mock core (red team 69%, 11/16, 0 false alarms; sandbox left 0 events); mobile 375 px no overflow on the 3 new pages |
+| 5 Agentic dashboard | **done, awaiting review** | pytest 255 on SQLite, 256 on Postgres + Redis; web 66; ruff, mypy, tsc clean; `scripts/e2e_dashboard_agent.sh` PASS through compose (worker, Postgres, fake provider); goal run checked in the browser |
 | 4 Harden and deploy | **done, awaiting review** | pytest 230 passed on SQLite, 231 on Postgres 16 + Redis 7; web 58 passed, `tsc` clean; ruff + mypy clean; compose (gateway, worker, dashboard, Postgres, Redis, core mock) up, `e2e_compose.sh`, `e2e_demos.sh`, `e2e_agents.sh` PASS; login + Data & privacy checked in the browser |
 
 ### Phase 4 results
