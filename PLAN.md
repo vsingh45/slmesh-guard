@@ -13,6 +13,17 @@ Branch: `wrapper-v0.2` (local only, never pushed). Core repo `All-Proj/slmesh` i
   `slmesh_client.py` (HTTP client + `LocalRulesBackend`), `store.py` (SQLite), `policy.py`,
   `masking.py`, two provider adapters, SDKs in `sdk/`.
 
+## 0.5 Core is plug and play (clarified 2026-12-09)
+
+This repo is its own product. The SLMesh core repo (github.com/vsingh45/slmesh) was shared for
+information only: it is still being built, and I will not read from, import from or edit it.
+Guard talks to core through one URL (`SLMESH_URL`) and `CONTRACT.md`, nothing else. So:
+- Any service that meets the contract works: the mock, the real core, or another model service.
+- In compose, `slmesh-core` is just a configurable image (`SLMESH_CORE_IMAGE`, default the mock)
+  and port; the gateway only needs `SLMESH_URL` and `SLMESH_SERVICE_TOKEN`.
+- With no `SLMESH_URL`, local pattern rules still run (demo only), as in v0.1.
+- Swapping mock for real core means changing one env var, then running the contract suite against it.
+
 ## 1. What I found that shapes the plan
 
 | # | Finding | Effect |
@@ -114,8 +125,8 @@ see Q5). Backend tests for each new endpoint.
   the Agent trace can show chat? Default in this plan: **no**, only masked excerpts plus stage/node/
   result/time; the chat pane is full for demo scenarios and shows excerpts for real ones. Storing
   masked chats is a privacy/retention decision (ties to item 17).
-- **Q3 (Phase 1)**: `slmesh-core` image name only exists as a name today. I'll ship the mock as
-  `slmesh-core-mock` and let compose use `profiles: [mock]`/`[real]`. OK?
+- **Q3 (Phase 1)**: Core has no image yet. Compose will use `${SLMESH_CORE_IMAGE:-slmesh-core-mock}`
+  (mock built from this repo) on port 8000, so the real `slmesh-core` image drops in by env var. OK?
 - **Q4 (Phase 3)**: "Ask the guard" and incident write-ups need language generation. Options:
   (a) deterministic: structured queries over events with templated text, no LLM, no cost;
   (b) LLM via the tenant's own upstream key, paid by the tenant, off by default. I recommend (a)
