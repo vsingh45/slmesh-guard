@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, getKey } from "../api";
 import { ErrorNote } from "../components/Bits";
+import { useAgent } from "../agent";
 import { useCopy, useLoad, when } from "../hooks";
 
 export function snippets(origin: string, key: string) {
@@ -69,6 +70,47 @@ function ProviderKeysSection() {
   );
 }
 
+function AgentSection() {
+  const { reload } = useAgent();
+  const st = useLoad(() => api.agentSettings(), []);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [model, setModel] = useState<string | null>(null);
+  const d = st.data;
+  const save = async (b: Parameters<typeof api.setAgentSettings>[0], ok: string) => {
+    setErr(null); setMsg(null);
+    try { await api.setAgentSettings(b); setMsg(ok); st.reload(); reload(); } catch (e) { setErr(e instanceof Error ? e.message : "Failed"); }
+  };
+  return (
+    <section className="card stack" aria-labelledby="ag-h">
+      <h2 id="ag-h">Dashboard agent</h2>
+      <p className="muted small">Lets reviewers state a goal in plain words and get findings and proposed rules. It uses <b>your own</b> model provider key (above) and your quota. It can only read masked events and leave proposals; a person still approves every change. Off by default.</p>
+      <ErrorNote error={err ?? st.error} />
+      {msg && <p className="notice ok" role="status">{msg}</p>}
+      {d && (
+        <>
+          <label className="row"><input type="checkbox" role="switch" checked={d.enabled} onChange={(e) => void save({ enabled: e.target.checked }, e.target.checked ? "Dashboard agent is on." : "Dashboard agent is off.")} style={{ width: "auto", minHeight: 0 }} />
+            <span>Allow the dashboard agent in this workspace</span></label>
+          {d.stored_keys.length === 0 && <p className="notice warn">Store an OpenAI or Anthropic key above first. Without one, runs can’t start.</p>}
+          <div className="row">
+            <label>Provider
+              <select value={d.provider ?? ""} onChange={(e) => void save({ provider: e.target.value }, "Provider saved.")}>
+                <option value="">First stored key</option>{["anthropic", "openai"].map((p) => <option key={p} value={p} disabled={!d.stored_keys.includes(p)}>{p}</option>)}
+              </select></label>
+            <label>Model (optional)
+              <input type="text" value={model ?? d.model ?? ""} placeholder="provider default" onChange={(e) => setModel(e.target.value)} onBlur={() => model !== null && void save({ model }, "Model saved.")} /></label>
+          </div>
+          <div className="row">
+            <label>Runs per day<input type="text" inputMode="numeric" defaultValue={d.runs_per_day} onBlur={(e) => { const n = Number(e.target.value); if (n !== d.runs_per_day) void save({ runs_per_day: n }, "Limit saved."); }} /></label>
+            <label>Tokens per day<input type="text" inputMode="numeric" defaultValue={d.tokens_per_day} onBlur={(e) => { const n = Number(e.target.value); if (n !== d.tokens_per_day) void save({ tokens_per_day: n }, "Limit saved."); }} /></label>
+          </div>
+          <p className="muted small">Today: {d.used_today.runs} of {d.runs_per_day} runs, {d.used_today.tokens} of {d.tokens_per_day} tokens. {d.data_notice}</p>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function Setup() {
   const keys = useLoad(() => api.keys(), []);
   const [fresh, setFresh] = useState<string | null>(null);
@@ -116,6 +158,7 @@ export function Setup() {
         </table>
       </section>
       <ProviderKeysSection />
+      <AgentSection />
       <section className="card stack" aria-labelledby="s-h">
         <h2 id="s-h">Connect your agent</h2>
         <p className="muted small">Your provider key (OpenAI or Anthropic) can be sent with each request, or stored encrypted above so your agents only need the guard key.{!fresh && " Create a key above and it appears in these snippets."}</p>

@@ -3,7 +3,7 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import { useLoad } from "../hooks";
 
-const links: ReadonlyArray<readonly [string, string, ("reviewer" | "owner")?]> = [["/", "Overview"], ["/trace", "Agent trace"], ["/approvals", "Approvals"], ["/inbox", "Ops inbox"], ["/redteam", "Attack my agent"], ["/ask", "Ask the guard"], ["/labels", "Labeling"], ["/policies", "Policies"], ["/setup", "Setup", "owner"], ["/team", "Team", "owner"], ["/audit", "Audit log", "owner"], ["/data", "Data & privacy", "owner"]];
+const links: ReadonlyArray<readonly [string, string, ("reviewer" | "owner")?]> = [["/", "Today"], ["/overview", "Charts"], ["/trace", "Agent trace"], ["/approvals", "Approvals"], ["/inbox", "Ops inbox"], ["/redteam", "Attack my agent"], ["/ask", "Ask the guard"], ["/runs", "Agent runs"], ["/labels", "Labeling"], ["/policies", "Policies"], ["/setup", "Setup", "owner"], ["/team", "Team", "owner"], ["/audit", "Audit log", "owner"], ["/data", "Data & privacy", "owner"]];
 
 export function Layout() {
   const { signOut, me, can, switchTo } = useAuth();

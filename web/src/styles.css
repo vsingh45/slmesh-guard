@@ -120,3 +120,7 @@ label { font-weight: 600; display: block; margin-bottom: .25rem; }
 .scenario span:last-child { margin-top: .35rem; }
 .yaml { min-height: 420px; line-height: 1.5; }
 .diff li { margin-bottom: .25rem; }
+
+/* agent dialog */
+.modal-back { position: fixed; inset: 0; background: rgba(20, 20, 30, .45); display: flex; align-items: flex-start; justify-content: center; padding: 6vh 1rem; z-index: 50; overflow-y: auto; }
+.modal { background: #fff; border-radius: 14px; padding: 1.25rem; width: min(680px, 100%); box-shadow: 0 12px 40px rgba(0,0,0,.25); }

@@ -1,4 +1,4 @@
-import type { Answer, AuditRow, DataSettings, Me, Member, ProviderKeys, DemoInfo, Job, Proposal, RedTeamRun, DemoRun, GuardEvent, Hold, KeyRow, Label, ModelCard, Preview, Range, RequestRow, Stats, Validation } from "./types";
+import type { AgentRun, AgentSettings, Today, Answer, AuditRow, DataSettings, Me, Member, ProviderKeys, DemoInfo, Job, Proposal, RedTeamRun, DemoRun, GuardEvent, Hold, KeyRow, Label, ModelCard, Preview, Range, RequestRow, Stats, Validation } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -64,6 +64,13 @@ export const api = {
   startRedTeam: () => call<{ job_id: string }>("POST", "/v1/redteam"),
   redTeamRuns: () => call<RedTeamRun[]>("GET", "/v1/redteam"),
   job: <T = unknown>(id: string) => call<Job<T>>("GET", `/v1/jobs/${id}`),
+  today: () => call<Today>("GET", "/v1/today"),
+  agentSettings: () => call<AgentSettings>("GET", "/v1/agent/settings"),
+  setAgentSettings: (b: { enabled?: boolean; provider?: string; model?: string; runs_per_day?: number; tokens_per_day?: number }) => call<AgentSettings>("PUT", "/v1/agent/settings", b),
+  startRun: (goal: string) => call<{ run_id: string }>("POST", "/v1/agent/runs", { goal }),
+  startBriefing: () => call<{ run_id: string }>("POST", "/v1/agent/briefing", {}),
+  runs: () => call<AgentRun[]>("GET", "/v1/agent/runs"),
+  run: (id: string) => call<AgentRun>("GET", `/v1/agent/runs/${id}`),
   ask: (question: string) => call<Answer>("POST", "/v1/ask", { question }),
   askExamples: () => call<string[]>("GET", "/v1/ask/examples"),
   login: (email: string, password: string, workspace?: string) => call<Me & { token: string }>("POST", "/v1/auth/login", { email, password, workspace }),

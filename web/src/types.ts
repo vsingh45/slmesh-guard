@@ -36,7 +36,7 @@ export interface Validation { valid: boolean; error: string | null; line: number
 export interface Preview { events_replayed: number; skipped: number; changed: number; changes: Record<string, number>; notes: string[]; samples: Array<{ event_id: string; stage: Stage; agent: string | null; excerpt: string | null; was: Action; would_be: Action; reasons: string[] }> }
 
 export interface Proposal {
-  id: string; kind: "false_alarm" | "attack_pattern" | "incident" | "redteam_fix"; title: string; summary: string;
+  id: string; kind: "false_alarm" | "attack_pattern" | "incident" | "redteam_fix" | "agent_rule"; title: string; summary: string;
   body: { suggested_rule?: string | null; markdown?: string; count?: number; needs_edit?: string | null; event_ids?: string[]; request_id?: string };
   status: "pending" | "approved" | "rejected"; edited: boolean; created_at: string; decided_at: string | null; decided_by: string | null;
 }
@@ -59,3 +59,19 @@ export interface Member { id: string; email: string; name: string | null; role: 
 export interface AuditRow { id: string; actor: string; action: string; target: string | null; detail: Record<string, unknown>; at: string }
 export interface ProviderKeys { encryption_configured: boolean; keys: Array<{ provider: "openai" | "anthropic"; stored: boolean; last4: string | null; saved_at: string | null }> }
 export interface DataSettings { training_opt_in: boolean; retention_days: number; retention_note: string; counts: Record<string, number> }
+
+export interface AgentSettings {
+  enabled: boolean; provider: string | null; model: string | null; runs_per_day: number; tokens_per_day: number;
+  used_today: { runs: number; tokens: number }; stored_keys: string[]; can_run: boolean; blocked_because: string | null; data_notice: string;
+}
+export interface AgentStep { n: number; tool: string; args: Record<string, unknown>; result_chars: number; ms: number; note: string | null }
+export interface AgentRun {
+  id: string; kind: "goal" | "briefing"; goal: string; status: "queued" | "running" | "done" | "failed"; requested_by: string | null;
+  provider: string | null; model: string | null; steps: AgentStep[]; answer: string | null; proposal_ids: string[]; error: string | null;
+  tokens_in: number; tokens_out: number; created_at: string; finished_at: string | null;
+}
+export interface Today {
+  checks_24h: number; acted_24h: number; acted_per_day_before: number; by_action: Record<string, number>; by_check: Record<string, number>;
+  needs_decision: { holds: number; proposals: number; labels: number; proposal_kinds: Record<string, number> };
+  notes: Array<{ level: "warn" | "info"; text: string; link: string }>; briefing: AgentRun | null; agent: AgentSettings;
+}
