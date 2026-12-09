@@ -6,6 +6,7 @@ what passes.
 """
 from __future__ import annotations
 
+import time
 from typing import Any, Literal
 
 import httpx
@@ -70,8 +71,19 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
     def headers_for(ctx: RequestContext) -> dict[str, str]:
         return {"x-guard-request-id": ctx.request_id, "x-guard-action": ctx.worst.value}
 
+    health_cache: dict[str, Any] = {"at": 0.0, "value": None}
+
+    async def backend_health() -> dict | None:
+        """Probe SLMesh /v1/health, cached for a few seconds so dashboards can poll it."""
+        if time.monotonic() - health_cache["at"] > 5:
+            probe = getattr(backend, "health", None)
+            health_cache["value"] = await probe() if probe else None
+            health_cache["at"] = time.monotonic()
+        return health_cache["value"]
+
     @app.get("/health")
     async def health() -> dict[str, Any]:
+        """Liveness of the gateway itself. Deliberately independent of SLMesh (fail_mode handles that)."""
         return {"status": "ok", "backend": type(backend).__name__}
 
     # ---- proxy: OpenAI format ---------------------------------------------
@@ -135,6 +147,28 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
     async def events(request: Request, action: str | None = None, limit: int = 50):
         t = tenant_of(request)
         return store.list_events(t.id, action, limit)
+
+    @app.get("/v1/events/{event_id}")
+    async def event_detail(request: Request, event_id: str):
+        ev = store.get_event(tenant_of(request).id, event_id)
+        if not ev:
+            raise HTTPException(404, "event not found")
+        return ev
+
+    @app.get("/v1/guard/model")
+    async def guard_model(request: Request, range: str = "24h"):
+        t = tenant_of(request)
+        if range not in RANGES:
+            raise HTTPException(400, "range must be 24h, 7d or 30d")
+        st = store.stats(t.id, RANGES[range])
+        total = sum(st["by_node"].values())
+        health = await backend_health()
+        return {"backend": "slmesh" if hasattr(backend, "base_url") else "local-rules",
+                "healthy": health is not None, "live_version": (health or {}).get("model_version"),
+                "range": range, "checks_by_node": st["by_node"],
+                "node_share": {n: round(c / total, 4) for n, c in st["by_node"].items()} if total else {},
+                "by_model_version": st["by_model_version"], "unavailable": st["unavailable"],
+                "escalations_today": store.escalations_today(t.id), "escalation_daily_cap": t.policy.escalation_daily_cap}
 
     @app.post("/v1/events/{event_id}/feedback")
     async def feedback(request: Request, event_id: str, fb: Feedback):

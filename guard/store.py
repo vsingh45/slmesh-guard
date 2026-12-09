@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, request_id TEXT NOT NULL, agent TEXT,
   stage TEXT NOT NULL, action TEXT NOT NULL, top_check TEXT, node TEXT, probability REAL,
   latency_ms INTEGER, model_version TEXT, excerpt TEXT, reasons TEXT, explanation TEXT,
-  guard_available INTEGER NOT NULL DEFAULT 1, feedback TEXT, created_at TEXT NOT NULL);
+  guard_available INTEGER NOT NULL DEFAULT 1, feedback TEXT, created_at TEXT NOT NULL,
+  findings TEXT, escalated INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS events_tenant_time ON events(tenant_id, created_at);
 CREATE TABLE IF NOT EXISTS holds (
   id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, event_id TEXT NOT NULL, request_id TEXT NOT NULL,
@@ -53,6 +54,15 @@ def hash_key(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
+def _event_out(r: dict[str, Any]) -> dict[str, Any]:
+    r["reasons"] = json.loads(r["reasons"] or "[]")
+    r["findings"] = json.loads(r["findings"] or "[]")
+    r["escalated"] = bool(r["escalated"])
+    r["guard_available"] = bool(r["guard_available"])
+    r["decided_by"] = r["node"]  # the node that made the call: cheap, slm, big, rule (wrapper rule) or none
+    return r
+
+
 class Store:
     def __init__(self, path: str = ":memory:") -> None:
         self._db = sqlite3.connect(path, check_same_thread=False)
@@ -60,7 +70,16 @@ class Store:
         self._lock = threading.Lock()
         with self._lock:
             self._db.executescript(SCHEMA)
+            self._migrate()
             self._db.commit()
+
+    def _migrate(self) -> None:
+        """Add columns that v0.1 databases lack. (Alembic replaces this in Phase 4.)"""
+        cols = {r["name"] for r in self._db.execute("PRAGMA table_info(events)").fetchall()}
+        if "findings" not in cols:
+            self._db.execute("ALTER TABLE events ADD COLUMN findings TEXT")
+        if "escalated" not in cols:
+            self._db.execute("ALTER TABLE events ADD COLUMN escalated INTEGER NOT NULL DEFAULT 0")
 
     def _exec(self, sql: str, args: tuple = ()) -> sqlite3.Cursor:
         with self._lock:
@@ -110,10 +129,12 @@ class Store:
         eid = new_id("evt")
         self._exec(
             "INSERT INTO events (id,tenant_id,request_id,agent,stage,action,top_check,node,probability,latency_ms,"
-            "model_version,excerpt,reasons,explanation,guard_available,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "model_version,excerpt,reasons,explanation,guard_available,created_at,findings,escalated)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (eid, e["tenant_id"], e["request_id"], e.get("agent"), e["stage"], e["action"], e.get("top_check"),
              e.get("node"), e.get("probability"), e.get("latency_ms"), e.get("model_version"), e.get("excerpt"),
-             json.dumps(e.get("reasons", [])), e.get("explanation"), int(e.get("guard_available", True)), now()))
+             json.dumps(e.get("reasons", [])), e.get("explanation"), int(e.get("guard_available", True)), now(),
+             json.dumps(e.get("findings", [])), int(e.get("escalated", False))))
         return eid
 
     def list_events(self, tenant_id: str, action: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
@@ -123,27 +144,32 @@ class Store:
             args.append(action)
         sql += " ORDER BY created_at DESC, rowid DESC LIMIT ?"
         args.append(min(limit, 500))
-        rows = self._all(sql, tuple(args))
-        for r in rows:
-            r["reasons"] = json.loads(r["reasons"] or "[]")
-        return rows
+        return [_event_out(r) for r in self._all(sql, tuple(args))]
 
     def get_event(self, tenant_id: str, event_id: str) -> dict[str, Any] | None:
-        return self._one("SELECT * FROM events WHERE id=? AND tenant_id=?", (event_id, tenant_id))
+        row = self._one("SELECT * FROM events WHERE id=? AND tenant_id=?", (event_id, tenant_id))
+        return _event_out(row) if row else None
 
     def stats(self, tenant_id: str, hours: int) -> dict[str, Any]:
         since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(timespec="seconds")
-        rows = self._all("SELECT action, top_check, latency_ms FROM events WHERE tenant_id=? AND created_at>=?",
-                         (tenant_id, since))
+        rows = self._all("SELECT action, top_check, latency_ms, node, model_version, guard_available FROM events"
+                         " WHERE tenant_id=? AND created_at>=?", (tenant_id, since))
         by_action: dict[str, int] = {}
         by_check: dict[str, int] = {}
+        by_node: dict[str, int] = {}
+        by_version: dict[str, int] = {}
         lat = sorted(r["latency_ms"] or 0 for r in rows)
         for r in rows:
+            if r["guard_available"] and r["node"] and r["node"] != "none":
+                by_node[r["node"]] = by_node.get(r["node"], 0) + 1
+                by_version[r["model_version"]] = by_version.get(r["model_version"], 0) + 1
             by_action[r["action"]] = by_action.get(r["action"], 0) + 1
             if r["action"] not in ("allow",) and r["top_check"]:
                 by_check[r["top_check"]] = by_check.get(r["top_check"], 0) + 1
         p95 = lat[min(len(lat) - 1, int(0.95 * len(lat)))] if lat else 0
-        return {"checks": len(rows), "by_action": by_action, "by_check": by_check, "latency_p95_ms": p95}
+        return {"checks": len(rows), "by_action": by_action, "by_check": by_check, "by_node": by_node,
+                "by_model_version": by_version, "unavailable": sum(1 for r in rows if not r["guard_available"]),
+                "latency_p95_ms": p95}
 
     # ---- holds ---------------------------------------------------------------
 

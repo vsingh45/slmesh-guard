@@ -65,14 +65,17 @@ class Guard:
             # Tool rules are deterministic, so they still apply with SLMesh down.
             if tool is not None:
                 rule_decision = policy.decide(stage, [], tool, tool.arguments)
-                if rule_decision.action.rank > decision.action.rank:
-                    decision = rule_decision.model_copy(update={"guard_available": False,
+                if rule_decision.reasons:  # keep the rule reasons even when fail_mode already blocks
+                    worst = max(decision.action, rule_decision.action, key=lambda a: a.rank)
+                    decision = rule_decision.model_copy(update={"action": worst, "guard_available": False,
                                                                 "reasons": decision.reasons + rule_decision.reasons})
         else:
             if result.escalated:
                 self.store.record_escalation(ctx.tenant_id)
             decision = policy.decide(stage, result.findings, tool, tool.arguments if tool else None)
             decision.model_version = result.model_version
+
+        decision.node = decided_by(decision, result)
 
         # A person approved this exact tool earlier: let it through once.
         if decision.action == Action.HOLD and tool is not None:
@@ -105,12 +108,27 @@ class Guard:
             probability=decision.probability, latency_ms=decision.latency_ms, model_version=decision.model_version,
             excerpt=excerpt(log_text), reasons=decision.reasons,
             explanation=next((f.explanation for f in decision.findings if f.explanation), None),
-            guard_available=decision.guard_available)
+            guard_available=decision.guard_available,
+            findings=[f.model_dump(mode="json") for f in result.findings] if result else [],
+            escalated=bool(result and result.escalated))
         if decision.action == Action.HOLD and tool is not None:
             decision.hold_id = self.store.add_hold(ctx.tenant_id, decision.event_id, ctx.request_id, tool.name,
                                                    masked_tool.arguments, decision.reasons)
         ctx.decisions.append(decision)
         return StageResult(decision=decision, text=out_text)
+
+
+_NODE_DEPTH = {"cheap": 1, "slm": 2, "big": 3}
+
+
+def decided_by(decision: Decision, result: Any) -> str:
+    """Which node made the call. A risk finding or tool rule names its own node; for a clean
+    pass it is the deepest SLMesh node that looked at the item; 'none' if SLMesh was not reached."""
+    if decision.node != "none":
+        return decision.node
+    if result is None or not result.findings:
+        return "none"
+    return max((f.node for f in result.findings), key=lambda n: _NODE_DEPTH.get(n, 0))
 
 
 def notice(decision: Decision, what: str) -> str:
