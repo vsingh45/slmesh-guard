@@ -1,6 +1,6 @@
 # PLAN.md: SLMesh Guard wrapper, v0.1 → v0.2
 
-Status: **plan only, waiting for review.** No feature code written yet.
+Status: **Phase 1 done, waiting for review.** Phase 2 not started.
 Branch: `wrapper-v0.2` (local only, never pushed). Core repo `All-Proj/slmesh` is never touched.
 
 ## 0. Baseline (verified 2026-12-09)
@@ -153,7 +153,7 @@ see Q5). Backend tests for each new endpoint.
 | Phase | Status | Tests |
 |---|---|---|
 | 0 Baseline + plan | done (plan awaiting review) | 16 passed |
-| 1 Connect to core | not started | |
+| 1 Connect to core | **done, awaiting review** | 76 passed (16 original + 60 new); contract suite 33 pass over HTTP vs compose mock; `scripts/e2e_compose.sh` PASS |
 | 2 Dashboard | not started | |
 | 3 Agentic features | not started | |
 | 4 Harden and deploy | not started | |

@@ -1,0 +1,12 @@
+# Use the real SLMesh core (image name `slmesh-core`, port 8000, contract v1) instead of the mock.
+# Build or pull that image from the core repo first. Run the contract suite against it:
+#   CONTRACT_TARGET=http://localhost:8000 CONTRACT_TOKEN=$SLMESH_SERVICE_TOKEN pytest tests/contract
+services:
+  slmesh-core:
+    image: slmesh-core
+    build: !reset null
+    pull_policy: missing
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]

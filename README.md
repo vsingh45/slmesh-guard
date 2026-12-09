@@ -69,7 +69,8 @@ approves it (`POST /v1/holds/{id}/approve`), and the agent retries with
 | `POST /v1/chat/completions` | OpenAI-compatible proxy (streaming is replayed after checks) |
 | `POST /v1/messages` | Anthropic-compatible proxy |
 | `POST /v1/guard/check` | Check one piece of text or one tool call directly |
-| `GET /v1/events`, `GET /v1/stats?range=24h` | Dashboard feed and totals |
+| `GET /v1/events`, `GET /v1/events/{id}`, `GET /v1/stats?range=24h` | Dashboard feed and totals. Events carry `decided_by` (cheap, slm, big, rule, none), `model_version`, `explanation`, `findings` |
+| `GET /v1/guard/model` | Live model version, core health, share of checks per node |
 | `POST /v1/events/{id}/feedback` | `false_alarm` / `missed` / `correct` → labeling queue |
 | `GET /v1/labels`, `POST /v1/labels/{id}/approve` | A person reviews labels before training |
 | `GET /v1/holds`, `POST /v1/holds/{id}/approve` | Approval queue for held actions |
@@ -84,6 +85,21 @@ approves it (`POST /v1/holds/{id}/approve`), and the agent retries with
 - **Names masked in logs** via SLMesh `name` spans: S5 leaked 84 of 84 names without a cue.
 - **Probabilities, not stated confidence**: RQ1 found verbalised confidence near chance.
 - **Fail mode per tenant**: `open` keeps agents running if SLMesh is down; `closed` blocks.
+
+## Plug in SLMesh core
+
+Guard reaches the model service only through `SLMESH_URL` and [`CONTRACT.md`](CONTRACT.md).
+
+```bash
+docker compose up -d --build        # gateway + mock core + Postgres + Redis
+scripts/e2e_compose.sh              # core up, then core down: checks fail_mode
+# real core (image `slmesh-core`, port 8000):
+docker compose -f docker-compose.yml -f docker-compose.real.yml up -d
+CONTRACT_TARGET=http://localhost:8000 CONTRACT_TOKEN=$SLMESH_SERVICE_TOKEN pytest tests/contract
+```
+
+The mock (`mock_slmesh/`) is for development and tests, not a guard. See `tests/contract/README.md`.
+Postgres and Redis are started but not yet used by the gateway (PLAN.md, Phase 4).
 
 ## Tests
 

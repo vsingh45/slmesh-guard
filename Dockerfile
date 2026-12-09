@@ -4,6 +4,7 @@ COPY pyproject.toml ./
 COPY guard ./guard
 COPY policies ./policies
 RUN pip install --no-cache-dir .
+RUN mkdir /data && chown 1000:1000 /data
 ENV GUARD_DB_PATH=/data/guard.db
 VOLUME /data
 EXPOSE 8080

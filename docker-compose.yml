@@ -1,20 +1,61 @@
+# Dev stack: gateway + slmesh-core (the mock until the real image exists) + Postgres + Redis.
+# Real core instead of the mock:  docker compose -f docker-compose.yml -f docker-compose.real.yml up
+# The gateway talks to core only through SLMESH_URL and CONTRACT.md.
+# Postgres and Redis are started now and used by the gateway from Phase 4 of PLAN.md.
 services:
   gateway:
     build: .
     ports: ["8080:8080"]
-    env_file: .env
+    environment:
+      GUARD_ADMIN_TOKEN: ${GUARD_ADMIN_TOKEN:-dev-admin-token-change-me}
+      SLMESH_URL: ${SLMESH_URL:-http://slmesh-core:8000}
+      SLMESH_SERVICE_TOKEN: ${SLMESH_SERVICE_TOKEN:-dev-service-token}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com}
+      ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-https://api.anthropic.com}
     volumes: ["guard-data:/data"]
-    # Uncomment when the SLMesh core image exists; until then the gateway uses local pattern rules.
-    # depends_on: [slmesh]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      # Not slmesh-core: the gateway must start (and honour fail_mode) even when core is down.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8080/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
-  # slmesh:
-  #   image: slmesh-core:latest          # built by the SLMesh repo
-  #   environment:
-  #     SLMESH_SERVICE_TOKEN: ${SLMESH_SERVICE_TOKEN}
-  #   deploy:
-  #     resources:
-  #       reservations:
-  #         devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
+  slmesh-core:
+    image: slmesh-core-mock
+    build: {context: ., dockerfile: Dockerfile.mock}
+    ports: ["8000:8000"]
+    environment:
+      SLMESH_SERVICE_TOKEN: ${SLMESH_SERVICE_TOKEN:-dev-service-token}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/v1/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: guard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-guard-dev-only}
+      POSTGRES_DB: guard
+    volumes: ["pg-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U guard -d guard"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
 volumes:
   guard-data:
+  pg-data:
