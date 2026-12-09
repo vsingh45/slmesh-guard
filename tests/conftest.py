@@ -61,7 +61,7 @@ def make_client(upstream: FakeUpstream, policy_path: str | None = None, backend=
     policy = (ROOT / policy_path).read_text() if policy_path else ""
     tid = store.create_tenant("Test", policy, training_opt_in=opt_in)
     key = store.create_api_key(tid)
-    app = create_app(Settings(db_path=":memory:", admin_token="admin-secret", **settings), backend=backend or LocalRulesBackend(),
+    app = create_app(Settings(db_path=":memory:", admin_token="admin-secret", **{"api_key_role": "owner", **settings}), backend=backend or LocalRulesBackend(),
                      upstream_client=httpx.AsyncClient(transport=httpx.MockTransport(upstream.handler)), store=store,
                      vault=vault or KeyVault(EnvWrapper(generate_master_key())))
     client = TestClient(app)

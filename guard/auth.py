@@ -12,6 +12,10 @@ from .policy import Policy
 from .store import Store
 
 
+ROLE_RANK = {"agent": 0, "viewer": 1, "reviewer": 2, "owner": 3}
+SESSION_COOKIE = "sg_session"
+
+
 @dataclass
 class Tenant:
     id: str
@@ -19,6 +23,9 @@ class Tenant:
     policy: Policy
     openai_key_env: str | None
     anthropic_key_env: str | None
+    role: str = "agent"          # agent (API key: proxy only) | viewer | reviewer | owner
+    actor: str = "unknown"       # who is acting, for the audit log: user:<email> or api-key:<prefix>
+    user_id: str | None = None
 
 
 def bearer(request: Request) -> str | None:
@@ -28,14 +35,36 @@ def bearer(request: Request) -> str | None:
     return request.headers.get("x-api-key")  # Anthropic SDKs send the key here
 
 
-def load_tenant(store: Store, key: str | None) -> Tenant:
-    if not key:
-        raise HTTPException(401, "missing guard API key")
-    row = store.tenant_for_key(key)
-    if not row:
-        raise HTTPException(401, "unknown or revoked guard API key")
+def load_tenant(store: Store, request: Request, api_key_role: str = "agent") -> Tenant:
+    """Who is calling and as what. An API key is for agents (role `agent`, or `owner` if the deployment opts
+    into the old v0.x behaviour). A dashboard session (cookie or `gs_` bearer token) carries the user's role in
+    that workspace, read fresh on every call so a demotion applies at once."""
+    token, from_cookie = bearer(request), False
+    if not token:
+        token, from_cookie = request.cookies.get(SESSION_COOKIE), True
+    if not token:
+        raise HTTPException(401, "missing guard API key or session")
+    if token.startswith("gs_"):
+        if from_cookie and request.method not in ("GET", "HEAD") and request.headers.get("x-requested-with") != "guard-dashboard":
+            raise HTTPException(403, "missing X-Requested-With header")  # CSRF guard for cookie sessions
+        sess = store.session(token)
+        if not sess:
+            raise HTTPException(401, "session expired or invalid; sign in again")
+        row = store.get_tenant(sess["tenant_id"])
+        role, actor, uid = sess["role"], f"user:{sess['email']}", sess["user_id"]
+    else:
+        row = store.tenant_for_key(token)
+        if not row:
+            raise HTTPException(401, "unknown or revoked guard API key")
+        role, actor, uid = api_key_role, f"api-key:{token[:10]}", None
     policy = Policy.from_yaml(row["policy_yaml"]) if row["policy_yaml"] else Policy()
-    return Tenant(row["id"], row["name"], policy, row["openai_key_env"], row["anthropic_key_env"])
+    return Tenant(row["id"], row["name"], policy, row["openai_key_env"], row["anthropic_key_env"], role, actor, uid)
+
+
+def require_role(t: Tenant, minimum: str) -> None:
+    if ROLE_RANK.get(t.role, -1) < ROLE_RANK[minimum]:
+        need = {"viewer": "any signed-in user", "reviewer": "a reviewer or owner", "owner": "a workspace owner"}.get(minimum, minimum)
+        raise HTTPException(403, f"this needs {need}; you are signed in as {t.role if t.role != 'agent' else 'an API key'}")
 
 
 def require_admin(request: Request, admin_token: str | None) -> None:

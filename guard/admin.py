@@ -25,6 +25,8 @@ def main() -> None:
     c.add_argument("--openai-key-env")
     c.add_argument("--anthropic-key-env")
     c.add_argument("--training-opt-in", action="store_true")
+    c.add_argument("--owner-email")
+    c.add_argument("--owner-password", help="omit to be asked (recommended; keeps it out of shell history)")
     k = sub.add_parser("new-key")
     k.add_argument("tenant_id")
     r = sub.add_parser("revoke-key")
@@ -43,6 +45,15 @@ def main() -> None:
         if policy:
             Policy.from_yaml(policy)
         tid = store.create_tenant(a.name, policy, a.openai_key_env, a.anthropic_key_env, a.training_opt_in)
+        if a.owner_email:
+            import getpass
+            from . import passwords
+            pw = a.owner_password or getpass.getpass("Owner password: ")
+            if (why := passwords.check_strength(pw)):
+                raise SystemExit(f"password: {why}")
+            user = store.user_by_email(a.owner_email)
+            store.set_membership(user["id"] if user else store.create_user(a.owner_email, passwords.hash_password(pw)), tid, "owner")
+            print(f"owner:     {a.owner_email}")
         print(f"tenant_id: {tid}\napi_key:   {store.create_api_key(tid)}   (shown once, store it safely)")
     elif a.cmd == "new-key":
         print(store.create_api_key(a.tenant_id))

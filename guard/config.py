@@ -14,6 +14,7 @@ class Settings:
     anthropic_base_url: str = "https://api.anthropic.com"
     admin_token: str | None = None
     upstream_timeout_s: float = 120.0
+    api_key_role: str = "agent"         # what an API key may do: "agent" = proxy only (recommended); "owner" = v0.x behaviour, keys can manage the workspace
     stream_mode: str = "live"            # "live" = checked token stream; "replay" = check the whole reply, then replay it
 
     @classmethod
@@ -29,4 +30,5 @@ class Settings:
             admin_token=e("GUARD_ADMIN_TOKEN") or None,
             upstream_timeout_s=float(e("UPSTREAM_TIMEOUT_S", "120")),
             stream_mode=e("GUARD_STREAM_MODE", "live"),
+            api_key_role=e("GUARD_API_KEY_ROLE", "agent"),
         )

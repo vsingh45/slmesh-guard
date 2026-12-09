@@ -11,11 +11,13 @@ from typing import Any, Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
+from fastapi import Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from .adapters import anthropic_format, openai_format
-from .auth import RateLimiter, Tenant, bearer, load_tenant, require_admin
+from . import passwords
+from .auth import SESSION_COOKIE, RateLimiter, Tenant, bearer, load_tenant, require_admin, require_role
 from .config import Settings
 from .crypto import CryptoError, KeyVault, NotConfigured, Sealed
 from .models import Action, Stage, ToolInfo
@@ -39,6 +41,8 @@ class NewTenant(BaseModel):
     openai_key_env: str | None = None
     anthropic_key_env: str | None = None
     training_opt_in: bool = False
+    owner_email: str | None = None
+    owner_password: str | None = None
 
 
 class Feedback(BaseModel):
@@ -58,6 +62,35 @@ class ProposalEdit(BaseModel):
 
 class ProviderKeyIn(BaseModel):
     key: str
+
+
+Role = Literal["viewer", "reviewer", "owner"]
+
+
+class LoginIn(BaseModel):
+    email: str
+    password: str
+    workspace: str | None = None
+
+
+class SwitchIn(BaseModel):
+    workspace: str
+
+
+class PasswordIn(BaseModel):
+    current: str
+    new: str
+
+
+class MemberIn(BaseModel):
+    email: str
+    role: Role
+    password: str | None = None
+    name: str | None = None
+
+
+class RoleIn(BaseModel):
+    role: Role
 
 
 class Question(BaseModel):
@@ -88,8 +121,10 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
     app = FastAPI(title="SLMesh Guard", version="0.1.0")
     app.state.store = store
 
-    def tenant_of(request: Request) -> Tenant:
-        t = load_tenant(store, bearer(request))
+    def tenant_of(request: Request, role: str = "owner") -> Tenant:
+        """Authenticate and require at least `role`. The default is the strictest, so a new route is locked until opened up."""
+        t = load_tenant(store, request, settings.api_key_role)
+        require_role(t, role)
         if not limiter.allow(t.id, t.policy.rate_limit_rpm):
             raise HTTPException(429, "rate limit reached for this workspace")
         return t
@@ -107,6 +142,9 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
             return vault.open(Sealed(row["ciphertext"], row["wrapped_key"]), f"{t.id}:{provider}")
         except CryptoError as e:
             raise HTTPException(500, f"the stored {provider} key can't be decrypted ({e}); store it again") from e
+
+    def audit(t: Tenant, action: str, target: str | None = None, **detail: Any) -> None:
+        store.add_audit(t.id, t.actor, action, target, detail)
 
     def headers_for(ctx: RequestContext) -> dict[str, str]:
         return {"x-guard-request-id": ctx.request_id, "x-guard-action": ctx.worst.value}
@@ -130,7 +168,7 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
 
     @app.post("/v1/chat/completions")
     async def chat_completions(request: Request):
-        t = tenant_of(request)
+        t = tenant_of(request, "agent")
         body = await request.json()
         ctx = context(request, t)
         body, blocked = await openai_format.guard_request(guard, ctx, body)
@@ -156,7 +194,7 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
 
     @app.post("/v1/messages")
     async def messages(request: Request):
-        t = tenant_of(request)
+        t = tenant_of(request, "agent")
         body = await request.json()
         ctx = context(request, t)
         body, blocked = await anthropic_format.guard_request(guard, ctx, body)
@@ -183,7 +221,7 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
 
     @app.post("/v1/guard/check")
     async def direct_check(request: Request, req: DirectCheck):
-        t = tenant_of(request)
+        t = tenant_of(request, "agent")
         ctx = context(request, t)
         res = await guard.check(ctx, req.stage, req.text, req.tool)
         d = res.decision
@@ -195,19 +233,19 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
 
     @app.get("/v1/events")
     async def events(request: Request, action: str | None = None, limit: int = 50):
-        t = tenant_of(request)
+        t = tenant_of(request, "viewer")
         return store.list_events(t.id, action, limit)
 
     @app.get("/v1/events/{event_id}")
     async def event_detail(request: Request, event_id: str):
-        ev = store.get_event(tenant_of(request).id, event_id)
+        ev = store.get_event(tenant_of(request, "viewer").id, event_id)
         if not ev:
             raise HTTPException(404, "event not found")
         return ev
 
     @app.get("/v1/guard/model")
     async def guard_model(request: Request, range: str = "24h"):
-        t = tenant_of(request)
+        t = tenant_of(request, "viewer")
         if range not in RANGES:
             raise HTTPException(400, "range must be 24h, 7d or 30d")
         st = store.stats(t.id, RANGES[range])
@@ -222,7 +260,7 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
 
     @app.post("/v1/events/{event_id}/feedback")
     async def feedback(request: Request, event_id: str, fb: Feedback):
-        t = tenant_of(request)
+        t = tenant_of(request, "reviewer")
         ev = store.get_event(t.id, event_id)
         if not ev:
             raise HTTPException(404, "event not found")
@@ -230,7 +268,7 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
 
     @app.get("/v1/stats")
     async def stats(request: Request, range: str = "24h"):
-        t = tenant_of(request)
+        t = tenant_of(request, "viewer")
         if range not in RANGES:
             raise HTTPException(400, "range must be 24h, 7d or 30d")
         out = store.stats(t.id, RANGES[range])
@@ -240,60 +278,62 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
 
     @app.get("/v1/holds")
     async def holds(request: Request, status: str = "pending"):
-        return store.list_holds(tenant_of(request).id, status)
+        return store.list_holds(tenant_of(request, "viewer").id, status)
 
     @app.post("/v1/holds/{hold_id}/{decision}")
     async def decide_hold(request: Request, hold_id: str, decision: Literal["approve", "reject"]):
-        t = tenant_of(request)
-        by = request.headers.get("x-guard-user", "dashboard user")
-        ok = store.decide_hold(t.id, hold_id, "approved" if decision == "approve" else "rejected", by)
+        t = tenant_of(request, "reviewer")
+        ok = store.decide_hold(t.id, hold_id, "approved" if decision == "approve" else "rejected", t.actor)
         if not ok:
             raise HTTPException(409, "hold not found or already decided")
+        audit(t, f"hold.{decision}", hold_id)
         return {"hold_id": hold_id, "status": "approved" if decision == "approve" else "rejected",
                 "retry_with_header": {"X-Guard-Approved-Hold": hold_id} if decision == "approve" else None}
 
     @app.get("/v1/labels")
     async def labels(request: Request, status: str = "pending"):
-        return store.list_labels(tenant_of(request).id, status)
+        return store.list_labels(tenant_of(request, "viewer").id, status)
 
     @app.post("/v1/labels/{label_id}/{decision}")
     async def review_label(request: Request, label_id: str, decision: Literal["approve", "reject"]):
-        t = tenant_of(request)
-        if not store.review_label(t.id, label_id, decision == "approve", request.headers.get("x-guard-user", "dashboard user")):
+        t = tenant_of(request, "reviewer")
+        if not store.review_label(t.id, label_id, decision == "approve", t.actor):
             raise HTTPException(409, "label not found or already reviewed")
+        audit(t, f"label.{decision}", label_id)
         return {"label_id": label_id, "status": "approved" if decision == "approve" else "rejected"}
 
     @app.get("/v1/policy")
     async def get_policy(request: Request):
-        t = tenant_of(request)
+        t = tenant_of(request, "viewer")
         return t.policy.model_dump(mode="json")
 
     @app.put("/v1/policy")
     async def put_policy(request: Request):
-        t = tenant_of(request)
+        t = tenant_of(request, "owner")
         text = (await request.body()).decode()
         try:
             Policy.from_yaml(text)
         except Exception as e:  # noqa: BLE001 - report any parse or validation error to the user
             raise HTTPException(422, f"policy not valid: {e}") from e
         store.set_policy(t.id, text)
+        audit(t, "policy.update", detail_len=len(text))
         return {"status": "saved"}
 
     @app.get("/v1/policy/yaml")
     async def policy_yaml(request: Request):
-        t = tenant_of(request)
+        t = tenant_of(request, "viewer")
         row = store.get_tenant(t.id)
         text = row["policy_yaml"] or policy_tools.policy_to_yaml(t.policy)
         return {"yaml": text, "is_default": not row["policy_yaml"]}
 
     @app.post("/v1/policy/validate")
     async def policy_validate(request: Request):
-        tenant_of(request)
+        tenant_of(request, "viewer")
         return policy_tools.validate((await request.body()).decode())
 
     @app.post("/v1/policy/build")
     async def policy_build(request: Request, body: RuleIn):
-        t = tenant_of(request)
+        t = tenant_of(request, "viewer")
         base = body.base_yaml if body.base_yaml is not None else (store.get_tenant(t.id)["policy_yaml"] or "")
         try:
             return policy_tools.apply_rule(base, body.sentence)
@@ -302,7 +342,7 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
 
     @app.get("/v1/policy/suggest")
     async def policy_suggest(request: Request, event_id: str):
-        t = tenant_of(request)
+        t = tenant_of(request, "viewer")
         ev = store.get_event(t.id, event_id)
         if not ev:
             raise HTTPException(404, "event not found")
@@ -310,7 +350,7 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
 
     @app.post("/v1/policy/preview")
     async def policy_preview(request: Request, days: int = 7):
-        t = tenant_of(request)
+        t = tenant_of(request, "viewer")
         text = (await request.body()).decode()
         v = policy_tools.validate(text)
         if not v["valid"]:
@@ -322,41 +362,44 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
 
     @app.get("/v1/keys")
     async def list_keys(request: Request):
-        return store.list_keys(tenant_of(request).id)
+        return store.list_keys(tenant_of(request, "owner").id)
 
     @app.post("/v1/keys")
     async def create_key(request: Request):
-        return {"api_key": store.create_api_key(tenant_of(request).id),
+        t = tenant_of(request, "owner")
+        audit(t, "key.create")
+        return {"api_key": store.create_api_key(t.id),
                 "note": "Copy it now. Only a hash is stored, so it can't be shown again."}
 
     @app.delete("/v1/keys/{prefix}")
     async def revoke_key(request: Request, prefix: str):
-        t = tenant_of(request)
+        t = tenant_of(request, "owner")
         if (bearer(request) or "").startswith(prefix):
             raise HTTPException(409, "this is the key you are signed in with; create another first")
         if not store.revoke_key(prefix, t.id):
             raise HTTPException(404, "key not found or already revoked")
+        audit(t, "key.revoke", prefix)
         return {"prefix": prefix, "status": "revoked"}
 
     @app.get("/v1/requests")
     async def list_requests(request: Request, limit: int = 30):
-        return store.list_requests(tenant_of(request).id, limit)
+        return store.list_requests(tenant_of(request, "viewer").id, limit)
 
     @app.get("/v1/requests/{request_id}")
     async def request_trace(request: Request, request_id: str):
-        evs = store.request_events(tenant_of(request).id, request_id)
+        evs = store.request_events(tenant_of(request, "viewer").id, request_id)
         if not evs:
             raise HTTPException(404, "request not found")
         return {"request_id": request_id, "agent": evs[0]["agent"], "events": evs}
 
     @app.get("/v1/demo")
     async def demo_list(request: Request):
-        tenant_of(request)
+        tenant_of(request, "viewer")
         return [{"id": k, "title": v["title"], "blurb": v["blurb"]} for k, v in demo_mod.SCENARIOS.items()]
 
     @app.post("/v1/demo/{scenario}")
     async def demo_run(request: Request, scenario: str):
-        t = tenant_of(request)
+        t = tenant_of(request, "reviewer")
         if scenario not in demo_mod.SCENARIOS:
             raise HTTPException(404, "unknown scenario")
         return await demo_mod.run(guard, t.id, t.policy, scenario)
@@ -367,18 +410,18 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
 
     @app.get("/v1/inbox")
     async def inbox(request: Request, status: str = "pending"):
-        return store.list_proposals(tenant_of(request).id, None if status == "all" else status)
+        return store.list_proposals(tenant_of(request, "viewer").id, None if status == "all" else status)
 
     @app.get("/v1/inbox/{proposal_id}")
     async def inbox_item(request: Request, proposal_id: str):
-        p = store.get_proposal(tenant_of(request).id, proposal_id)
+        p = store.get_proposal(tenant_of(request, "viewer").id, proposal_id)
         if not p:
             raise HTTPException(404, "proposal not found")
         return p
 
     @app.patch("/v1/inbox/{proposal_id}")
     async def inbox_edit(request: Request, proposal_id: str, edit: ProposalEdit):
-        t = tenant_of(request)
+        t = tenant_of(request, "reviewer")
         body = None
         if edit.suggested_rule is not None:
             try:
@@ -388,18 +431,20 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
             body = {"suggested_rule": edit.suggested_rule}
         if not store.edit_proposal(t.id, proposal_id, edit.title, edit.summary, body):
             raise HTTPException(409, "proposal not found or already decided")
+        audit(t, "inbox.edit", proposal_id)
         return store.get_proposal(t.id, proposal_id)
 
     @app.post("/v1/inbox/{proposal_id}/{decision}")
     async def inbox_decide(request: Request, proposal_id: str, decision: Literal["approve", "reject"]):
-        t = tenant_of(request)
-        by = request.headers.get("x-guard-user", "dashboard user")
+        t = tenant_of(request, "reviewer")
+        by = t.actor
         p = store.get_proposal(t.id, proposal_id)
         if not p or p["status"] != "pending":
             raise HTTPException(409, "proposal not found or already decided")
         applied = None
         rule = p["body"].get("suggested_rule")
         if decision == "approve" and rule:
+            require_role(t, "owner")  # applying a rule changes the policy
             # A person approved: apply the rule through the same path as a manual policy edit.
             try:
                 built = policy_tools.apply_rule(store.get_tenant(t.id)["policy_yaml"] or "", rule)
@@ -408,51 +453,53 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
             store.set_policy(t.id, built["yaml"])
             applied = {"rule": rule, "summary": built["summary"]}
         store.decide_proposal(t.id, proposal_id, "approved" if decision == "approve" else "rejected", by)
+        audit(t, f"inbox.{decision}", proposal_id, kind=p["kind"], applied_rule=rule if applied else None)
         return {"proposal_id": proposal_id, "status": "approved" if decision == "approve" else "rejected", "applied": applied}
 
     @app.post("/v1/inbox/scan")
     async def inbox_scan(request: Request, body: ScanRequest | None = None):
-        t = tenant_of(request)
+        t = tenant_of(request, "reviewer")
         jid = store.add_job(t.id, "ops_scan", {"include_demo": bool(body and body.include_demo)})
         return {"job_id": jid, "status": "queued"}
 
     @app.post("/v1/redteam")
     async def redteam_start(request: Request):
-        t = tenant_of(request)
+        t = tenant_of(request, "reviewer")
         if any(j["status"] in ("queued", "running") for j in store.list_jobs(t.id, "redteam", 5)):
             raise HTTPException(409, "a red-team run is already in progress")
+        audit(t, "redteam.start")
         return {"job_id": store.add_job(t.id, "redteam"), "status": "queued"}
 
     @app.get("/v1/redteam")
     async def redteam_list(request: Request):
         return [{k: j[k] for k in ("id", "status", "created_at", "finished_at", "error")} |
                 {"score": (j["result"] or {}).get("score"), "attacks": (j["result"] or {}).get("attacks"),
-                 "stopped": (j["result"] or {}).get("stopped")} for j in store.list_jobs(tenant_of(request).id, "redteam")]
+                 "stopped": (j["result"] or {}).get("stopped")} for j in store.list_jobs(tenant_of(request, "viewer").id, "redteam")]
 
     @app.get("/v1/jobs/{job_id}")
     async def job(request: Request, job_id: str):
-        j = store.get_job(tenant_of(request).id, job_id)
+        j = store.get_job(tenant_of(request, "viewer").id, job_id)
         if not j:
             raise HTTPException(404, "job not found")
         return j
 
     @app.post("/v1/ask")
     async def ask(request: Request, q: Question):
-        t = tenant_of(request)
+        t = tenant_of(request, "viewer")
         if not q.question.strip() or len(q.question) > 500:
             raise HTTPException(422, "ask a question of up to 500 characters")
         return ask_agent.answer(AgentView(store), t.id, q.question)
 
     @app.get("/v1/ask/examples")
     async def ask_examples(request: Request):
-        tenant_of(request)
+        tenant_of(request, "viewer")
         return ask_agent.EXAMPLES
 
     # ---- model provider keys (encrypted at rest) -----------------------------------------
 
     @app.get("/v1/provider-keys")
     async def provider_keys(request: Request):
-        t = tenant_of(request)
+        t = tenant_of(request, "owner")
         stored = {r["provider"]: r for r in store.list_provider_keys(t.id)}
         return {"encryption_configured": vault.configured,
                 "keys": [{"provider": p, "stored": p in stored, "last4": stored[p]["last4"] if p in stored else None,
@@ -460,7 +507,7 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
 
     @app.put("/v1/provider-keys/{provider}")
     async def put_provider_key(request: Request, provider: Literal["openai", "anthropic"], body: ProviderKeyIn):
-        t = tenant_of(request)
+        t = tenant_of(request, "owner")
         key = body.key.strip()
         if len(key) < 8 or any(c.isspace() for c in key):
             raise HTTPException(422, "that doesn't look like an API key")
@@ -468,14 +515,137 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
             sealed = vault.seal(key, f"{t.id}:{provider}")
         except NotConfigured as e:
             raise HTTPException(503, str(e)) from e
-        store.put_provider_key(t.id, provider, sealed.ciphertext, sealed.wrapped_key, key[-4:], request.headers.get("x-guard-user"))
+        store.put_provider_key(t.id, provider, sealed.ciphertext, sealed.wrapped_key, key[-4:], t.actor)
+        audit(t, "provider_key.set", provider)
         return {"provider": provider, "stored": True, "last4": key[-4:]}
 
     @app.delete("/v1/provider-keys/{provider}")
     async def delete_provider_key(request: Request, provider: Literal["openai", "anthropic"]):
-        if not store.delete_provider_key(tenant_of(request).id, provider):
+        t = tenant_of(request, "owner")
+        if not store.delete_provider_key(t.id, provider):
             raise HTTPException(404, "no stored key for that provider")
+        audit(t, "provider_key.delete", provider)
         return {"provider": provider, "stored": False}
+
+    # ---- sign-in, members, audit log (Phase 4.16) ---------------------------------------
+
+    def session_reply(response: Response, request: Request, user: dict, tenant_id: str, token: str) -> dict:
+        response.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="strict", max_age=12 * 3600,
+                            secure=request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https")
+        ws = store.workspaces_of(user["id"])
+        cur = next(w for w in ws if w["tenant_id"] == tenant_id)
+        return {"user": {"id": user["id"], "email": user["email"], "name": user["name"]},
+                "workspace": {"id": tenant_id, "name": cur["name"]}, "role": cur["role"],
+                "workspaces": [{"id": w["tenant_id"], "name": w["name"], "role": w["role"]} for w in ws], "token": token}
+
+    @app.post("/v1/auth/login")
+    async def login(request: Request, response: Response, body: LoginIn):
+        email = body.email.strip().lower()
+        ip = request.client.host if request.client else "?"
+        if not (limiter.allow(f"login:{email}", 10) and limiter.allow(f"login-ip:{ip}", 30)):
+            raise HTTPException(429, "too many sign-in attempts; wait a minute")
+        user = store.user_by_email(email)
+        ok = passwords.verify(body.password, user["password_hash"] if user else None)
+        if not (ok and user and not user["disabled"]):
+            raise HTTPException(401, "email or password is wrong")
+        ws = store.workspaces_of(user["id"])
+        if not ws:
+            raise HTTPException(403, "this account is not a member of any workspace")
+        tid = body.workspace if body.workspace in {w["tenant_id"] for w in ws} else ws[0]["tenant_id"]
+        token = store.create_session(user["id"], tid)
+        store.add_audit(tid, f"user:{user['email']}", "auth.login")
+        return session_reply(response, request, user, tid, token)
+
+    @app.post("/v1/auth/switch")
+    async def switch_workspace(request: Request, response: Response, body: SwitchIn):
+        t = tenant_of(request, "viewer")
+        if not t.user_id or not store.get_membership(t.user_id, body.workspace):
+            raise HTTPException(403, "you are not a member of that workspace")
+        old = request.cookies.get(SESSION_COOKIE) or bearer(request)
+        if old:
+            store.end_session(old)
+        token = store.create_session(t.user_id, body.workspace)
+        return session_reply(response, request, store.get_user(t.user_id), body.workspace, token)
+
+    @app.post("/v1/auth/logout")
+    async def logout(request: Request, response: Response):
+        tok = request.cookies.get(SESSION_COOKIE) or bearer(request)
+        if tok and tok.startswith("gs_"):
+            store.end_session(tok)
+        response.delete_cookie(SESSION_COOKIE)
+        return {"status": "signed out"}
+
+    @app.get("/v1/me")
+    async def me(request: Request):
+        t = tenant_of(request, "agent")
+        user = store.get_user(t.user_id) if t.user_id else None
+        ws = store.workspaces_of(t.user_id) if t.user_id else []
+        return {"role": t.role, "actor": t.actor, "workspace": {"id": t.id, "name": t.name},
+                "user": {"id": user["id"], "email": user["email"], "name": user["name"]} if user else None,
+                "workspaces": [{"id": w["tenant_id"], "name": w["name"], "role": w["role"]} for w in ws]}
+
+    @app.post("/v1/auth/password")
+    async def change_password(request: Request, body: PasswordIn):
+        t = tenant_of(request, "viewer")
+        user = store.get_user(t.user_id) if t.user_id else None
+        if not user:
+            raise HTTPException(403, "only signed-in users have a password")
+        if not passwords.verify(body.current, user["password_hash"]):
+            raise HTTPException(401, "current password is wrong")
+        if (why := passwords.check_strength(body.new)):
+            raise HTTPException(422, f"new password: {why}")
+        store.set_password(user["id"], passwords.hash_password(body.new))
+        audit(t, "auth.password_change")
+        return {"status": "changed; every session was signed out"}
+
+    @app.get("/v1/members")
+    async def members(request: Request):
+        return [{k: m[k] for k in ("id", "email", "name", "role", "created_at")} for m in store.members(tenant_of(request, "owner").id)]
+
+    @app.post("/v1/members")
+    async def add_member(request: Request, body: MemberIn):
+        t = tenant_of(request, "owner")
+        email = body.email.strip().lower()
+        user = store.user_by_email(email)
+        if user is None:
+            if not body.password:
+                raise HTTPException(422, "set a first password for the new person (they can change it after signing in)")
+            if (why := passwords.check_strength(body.password)):
+                raise HTTPException(422, f"password: {why}")
+            uid = store.create_user(email, passwords.hash_password(body.password), body.name)
+        else:
+            uid = user["id"]
+        store.set_membership(uid, t.id, body.role)
+        audit(t, "member.add", email, role=body.role)
+        return {"id": uid, "email": email, "role": body.role}
+
+    @app.patch("/v1/members/{user_id}")
+    async def change_role(request: Request, user_id: str, body: RoleIn):
+        t = tenant_of(request, "owner")
+        m = store.get_membership(user_id, t.id)
+        if not m:
+            raise HTTPException(404, "not a member")
+        if m["role"] == "owner" and body.role != "owner" and store.owner_count(t.id) <= 1:
+            raise HTTPException(409, "a workspace needs at least one owner")
+        store.set_membership(user_id, t.id, body.role)
+        audit(t, "member.role", user_id, role=body.role, was=m["role"])
+        return {"id": user_id, "role": body.role}
+
+    @app.delete("/v1/members/{user_id}")
+    async def remove_member(request: Request, user_id: str):
+        t = tenant_of(request, "owner")
+        m = store.get_membership(user_id, t.id)
+        if not m:
+            raise HTTPException(404, "not a member")
+        if m["role"] == "owner" and store.owner_count(t.id) <= 1:
+            raise HTTPException(409, "a workspace needs at least one owner")
+        store.remove_membership(user_id, t.id)
+        audit(t, "member.remove", user_id)
+        return {"id": user_id, "status": "removed"}
+
+    @app.get("/v1/audit")
+    async def audit_log(request: Request, limit: int = 100, action: str | None = None):
+        return store.list_audit(tenant_of(request, "owner").id, limit, action)
 
     # ---- admin ---------------------------------------------------------------
 
@@ -484,7 +654,14 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
         require_admin(request, settings.admin_token)
         if nt.policy_yaml:
             Policy.from_yaml(nt.policy_yaml)
+        if nt.owner_email and (why := passwords.check_strength(nt.owner_password or "")):
+            raise HTTPException(422, f"owner password: {why}")
         tid = store.create_tenant(nt.name, nt.policy_yaml, nt.openai_key_env, nt.anthropic_key_env, nt.training_opt_in)
+        if nt.owner_email:
+            user = store.user_by_email(nt.owner_email)
+            uid = user["id"] if user else store.create_user(nt.owner_email, passwords.hash_password(nt.owner_password or ""))
+            store.set_membership(uid, tid, "owner")
+            store.add_audit(tid, "admin", "workspace.create", nt.name, {"owner": nt.owner_email})
         return {"tenant_id": tid, "api_key": store.create_api_key(tid)}
 
     @app.post("/admin/tenants/{tenant_id}/keys")

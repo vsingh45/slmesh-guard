@@ -410,3 +410,76 @@ class Store:
 
     def set_wrapped_key(self, tenant_id: str, provider: str, wrapped_key: str) -> None:
         self._exec("UPDATE provider_keys SET wrapped_key=? WHERE tenant_id=? AND provider=?", (wrapped_key, tenant_id, provider))
+
+    # ---- users, memberships, sessions, audit (Phase 4.16) ----------------------------
+
+    def create_user(self, email: str, password_hash: str, name: str | None = None) -> str:
+        uid = new_id("usr")
+        self._exec("INSERT INTO users (id,email,password_hash,name,created_at) VALUES (?,?,?,?,?)",
+                   (uid, email.strip().lower(), password_hash, name, now()))
+        return uid
+
+    def user_by_email(self, email: str) -> dict[str, Any] | None:
+        return self._one("SELECT * FROM users WHERE email=?", (email.strip().lower(),))
+
+    def get_user(self, user_id: str) -> dict[str, Any] | None:
+        return self._one("SELECT * FROM users WHERE id=?", (user_id,))
+
+    def set_password(self, user_id: str, password_hash: str) -> None:
+        self._exec("UPDATE users SET password_hash=? WHERE id=?", (password_hash, user_id))
+        self._exec("DELETE FROM sessions WHERE user_id=?", (user_id,))  # other devices must sign in again
+
+    def set_membership(self, user_id: str, tenant_id: str, role: str) -> None:
+        self._exec("DELETE FROM memberships WHERE user_id=? AND tenant_id=?", (user_id, tenant_id))
+        self._exec("INSERT INTO memberships (user_id,tenant_id,role,created_at) VALUES (?,?,?,?)", (user_id, tenant_id, role, now()))
+
+    def get_membership(self, user_id: str, tenant_id: str) -> dict[str, Any] | None:
+        return self._one("SELECT * FROM memberships WHERE user_id=? AND tenant_id=?", (user_id, tenant_id))
+
+    def workspaces_of(self, user_id: str) -> list[dict[str, Any]]:
+        return self._all("SELECT m.tenant_id, m.role, t.name FROM memberships m JOIN tenants t ON t.id=m.tenant_id"
+                         " WHERE m.user_id=? ORDER BY m.created_at", (user_id,))
+
+    def members(self, tenant_id: str) -> list[dict[str, Any]]:
+        return self._all("SELECT u.id, u.email, u.name, m.role, m.created_at, u.disabled FROM memberships m JOIN users u ON u.id=m.user_id"
+                         " WHERE m.tenant_id=? ORDER BY m.created_at", (tenant_id,))
+
+    def remove_membership(self, user_id: str, tenant_id: str) -> bool:
+        self._exec("DELETE FROM sessions WHERE user_id=? AND tenant_id=?", (user_id, tenant_id))
+        return self._exec("DELETE FROM memberships WHERE user_id=? AND tenant_id=?", (user_id, tenant_id)).rowcount == 1
+
+    def owner_count(self, tenant_id: str) -> int:
+        return self._one("SELECT COUNT(*) AS n FROM memberships WHERE tenant_id=? AND role='owner'", (tenant_id,))["n"]
+
+    def create_session(self, user_id: str, tenant_id: str, ttl_hours: int = 12) -> str:
+        token = "gs_" + secrets.token_urlsafe(32)
+        exp = (datetime.now(timezone.utc) + timedelta(hours=ttl_hours)).isoformat(timespec="seconds")
+        self._exec("INSERT INTO sessions (token_hash,user_id,tenant_id,created_at,expires_at) VALUES (?,?,?,?,?)",
+                   (hash_key(token), user_id, tenant_id, now(), exp))
+        return token
+
+    def session(self, token: str) -> dict[str, Any] | None:
+        """The live session with the user's *current* role, or None if unknown, expired, or the user lost access."""
+        row = self._one("SELECT s.user_id, s.tenant_id, s.expires_at, m.role, u.email, u.disabled FROM sessions s"
+                        " JOIN memberships m ON m.user_id=s.user_id AND m.tenant_id=s.tenant_id"
+                        " JOIN users u ON u.id=s.user_id WHERE s.token_hash=?", (hash_key(token),))
+        if not row or row["disabled"] or row["expires_at"] < now():
+            return None
+        return row
+
+    def end_session(self, token: str) -> None:
+        self._exec("DELETE FROM sessions WHERE token_hash=?", (hash_key(token),))
+
+    def add_audit(self, tenant_id: str, actor: str, action: str, target: str | None = None, detail: dict[str, Any] | None = None) -> None:
+        self._exec("INSERT INTO audit_log (id,tenant_id,actor,action,target,detail,at) VALUES (?,?,?,?,?,?,?)",
+                   (new_id("aud"), tenant_id, actor, action, target, json.dumps(detail or {}), now()))
+
+    def list_audit(self, tenant_id: str, limit: int = 100, action: str | None = None) -> list[dict[str, Any]]:
+        sql, args = "SELECT id, actor, action, target, detail, at FROM audit_log WHERE tenant_id=?", [tenant_id]
+        if action:
+            sql += " AND action LIKE ?"
+            args.append(action + "%")
+        rows = self._all(sql + " ORDER BY seq DESC LIMIT ?", (*args, min(limit, 500)))
+        for r in rows:
+            r["detail"] = json.loads(r["detail"] or "{}")
+        return rows
