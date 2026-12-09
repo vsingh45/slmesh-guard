@@ -128,6 +128,22 @@ What was built (differences from the first plan are marked *changed*):
 19. Load test (k6 or a pure-Python locust-free script, see Q5) against the mock: target gateway
     overhead <20 ms p95, measured as (gateway latency − direct upstream latency).
 
+### Phase 5 (proposed, not started): an agentic dashboard
+
+Today the dashboard shows data and Phase 3 agents fill an inbox. The change: the dashboard starts from **what needs a decision**, and you work by stating a goal.
+
+1. **Home becomes "Today"**: a short agent-written briefing (what changed since you last looked, what is waiting, what looks wrong) with one-click actions. Overview charts move to a tab.
+2. **Goal box** on every page: "stop refund abuse", "why were 3 emails blocked yesterday", "tighten rules for the support agent". The agent plans, reads events/holds/labels, and replies with findings and a **proposal** (policy change, rule, label batch) plus evidence: a replay of the last 7 days showing what it would have changed.
+3. **Proposals are the only way an agent changes anything.** Existing inbox, extended: approve, edit, reject. Approval is done by a person with reviewer or owner role; the audit log records "proposed by agent X, approved by user Y". Nothing auto-applies.
+4. **Context-aware helpers** on existing pages: an "Explain this" on every event, "Why held?" and "Draft a rule from this" on approvals, "Re-test this fix" on red team.
+5. **Runs and cost are visible**: each agent run shows steps taken, data read, tokens used; per-workspace daily cap; off switch per workspace.
+
+Hard rules (unchanged from the brief): agents run in the worker process through the read-only `AgentView`, never on the request path; no write access to policy or data; masked data only; no raw chats.
+
+Build order: (a) proposal model + goal runner with read-only tools, (b) Today briefing, (c) goal box UI, (d) contextual helpers, (e) run log and caps. Estimate: one phase, about the size of Phase 3, plus tests for every tool the agent can call and for "agent cannot write".
+
+**Decision needed (paid service):** real planning needs an LLM. Phase 3 Ask is template-based and cannot do open goals. Options: (A) workspace's own provider key via the existing encrypted key store, so each customer pays for their own runs; (B) one Anthropic key owned by you for the product; (C) stay template-only and add more templates (cheap, limited). Recommendation: A, default off, with the daily cap.
+
 ## 4. Open questions (need your answer before the phase that depends on them)
 
 - **Q1 (Phase 2)**: Until Phase 4 login exists, the dashboard authenticates with a tenant API key
