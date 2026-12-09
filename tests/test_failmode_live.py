@@ -24,7 +24,7 @@ class LiveMock:
     def url(self) -> str:
         return f"http://127.0.0.1:{self.port}"
 
-    def start(self) -> "LiveMock":
+    def start(self) -> LiveMock:
         self.thread.start()
         for _ in range(100):
             try:

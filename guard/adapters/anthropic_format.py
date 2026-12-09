@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import json
-from typing import Any, AsyncIterator
+from collections.abc import AsyncIterator
+from typing import Any
 
 from ..models import Action, Stage, ToolInfo
 from ..pipeline import Guard, RequestContext, notice

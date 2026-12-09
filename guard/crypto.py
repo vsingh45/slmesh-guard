@@ -64,7 +64,7 @@ class KeyVault:
         self._w = wrapper
 
     @classmethod
-    def from_env(cls) -> "KeyVault":
+    def from_env(cls) -> KeyVault:
         active = os.environ.get("GUARD_MASTER_KEY")
         if not active:
             return cls(None)

@@ -14,8 +14,9 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field
-from typing import Any, AsyncIterator
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from typing import Any
 
 import httpx
 from fastapi import HTTPException
@@ -56,9 +57,8 @@ class TextGate:
         self.full += delta
         out: list[str] = []
         while not self.stopped:
-            m = None
-            for m in _END.finditer(self.buf):
-                pass
+            matches = list(_END.finditer(self.buf))
+            m = matches[-1] if matches else None
             if m is not None and m.end() > 0:
                 cut = m.end()
                 if cut == len(self.buf) and not self.buf.endswith(("\n", " ")) and len(self.buf) < MAX_OPEN:

@@ -104,9 +104,9 @@ def answer(view: AgentView, tenant_id: str, question: str) -> dict[str, Any]:
                    [e["id"] for e in flagged if (e["agent"] or "unnamed") == c[0][0]])
 
     if re.search(r"which (node|model)|small model|big model|escalat", q):
-        c = Counter(e["decided_by"] for e in pool if e["guard_available"])
+        by_node = Counter(e["decided_by"] for e in pool if e["guard_available"])
         esc = sum(e["escalated"] for e in pool)
-        return out(f"Decisions by node in {span}: " + (", ".join(f"{k} {v}" for k, v in c.most_common()) or "none")
+        return out(f"Decisions by node in {span}: " + (", ".join(f"{k} {v}" for k, v in by_node.most_common()) or "none")
                    + f". {_n(esc, 'check')} went to the big model.{note}", "nodes")
 
     # counts by action: "how many were blocked", "how many holds"

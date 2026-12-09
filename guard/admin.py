@@ -47,6 +47,7 @@ def main() -> None:
         tid = store.create_tenant(a.name, policy, a.openai_key_env, a.anthropic_key_env, a.training_opt_in)
         if a.owner_email:
             import getpass
+
             from . import passwords
             pw = a.owner_password or getpass.getpass("Owner password: ")
             if (why := passwords.check_strength(pw)):
@@ -62,8 +63,8 @@ def main() -> None:
         from .crypto import KeyVault
         vault = KeyVault.from_env()
         rows = store.all_provider_key_rows()
-        for r in rows:
-            store.set_wrapped_key(r["tenant_id"], r["provider"], vault.rewrap(r["wrapped_key"]))
+        for row in rows:
+            store.set_wrapped_key(row["tenant_id"], row["provider"], vault.rewrap(row["wrapped_key"]))
         print(f"re-wrapped {len(rows)} key(s); you can now remove GUARD_MASTER_KEY_OLD")
     else:
         store.revoke_key(a.prefix)

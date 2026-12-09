@@ -1,14 +1,13 @@
 """Phase 4 item 17: retention, delete my data, training opt-in."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
-from guard import passwords
-from tests.test_accounts import PW, add_user, sign_in
+from tests.test_accounts import add_user, sign_in
 
 
 def old(days):
-    return (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+    return (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="seconds")
 
 
 def seed(store, tid):
@@ -36,7 +35,7 @@ def test_purge_deletes_only_what_is_past_the_window(make, upstream):
 def test_labels_of_a_training_workspace_survive_but_others_are_purged(make, upstream):
     client, store, tid = make(upstream, opt_in=True)
     ev = seed(store, tid)
-    for i, status in enumerate(("approved", "pending")):
+    for status in ("approved", "pending"):
         lid = store.add_feedback(tid, store.get_event(tid, ev["new"]), "false_alarm")
         store._exec("UPDATE labels SET created_at=?, status=? WHERE id=?", (old(200), status, lid))
     store.purge_expired(tid, 90)

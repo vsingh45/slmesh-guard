@@ -11,7 +11,6 @@ from fastapi import HTTPException, Request
 from .policy import Policy
 from .store import Store
 
-
 ROLE_RANK = {"agent": 0, "viewer": 1, "reviewer": 2, "owner": 3}
 SESSION_COOKIE = "sg_session"
 
@@ -40,6 +39,7 @@ def load_tenant(store: Store, request: Request, api_key_role: str = "agent") -> 
     into the old v0.x behaviour). A dashboard session (cookie or `gs_` bearer token) carries the user's role in
     that workspace, read fresh on every call so a demotion applies at once."""
     token, from_cookie = bearer(request), False
+    row: dict | None
     if not token:
         token, from_cookie = request.cookies.get(SESSION_COOKIE), True
     if not token:
@@ -51,12 +51,15 @@ def load_tenant(store: Store, request: Request, api_key_role: str = "agent") -> 
         if not sess:
             raise HTTPException(401, "session expired or invalid; sign in again")
         row = store.get_tenant(sess["tenant_id"])
+        if row is None:
+            raise HTTPException(401, "workspace no longer exists")
         role, actor, uid = sess["role"], f"user:{sess['email']}", sess["user_id"]
     else:
         row = store.tenant_for_key(token)
         if not row:
             raise HTTPException(401, "unknown or revoked guard API key")
         role, actor, uid = api_key_role, f"api-key:{token[:10]}", None
+    assert row is not None
     policy = Policy.from_yaml(row["policy_yaml"]) if row["policy_yaml"] else Policy()
     return Tenant(row["id"], row["name"], policy, row["openai_key_env"], row["anthropic_key_env"], role, actor, uid)
 

@@ -46,7 +46,9 @@ def new_store() -> Store:
     if not url:
         return Store(":memory:")
     import uuid
+
     from sqlalchemy import text
+
     from guard.store import make_engine
     schema = "t_" + uuid.uuid4().hex[:10]  # one schema per store, so tests that use two workspaces stay apart
     eng = make_engine(url)

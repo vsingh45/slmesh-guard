@@ -18,7 +18,7 @@ class Settings:
     stream_mode: str = "live"            # "live" = checked token stream; "replay" = check the whole reply, then replay it
 
     @classmethod
-    def from_env(cls) -> "Settings":
+    def from_env(cls) -> Settings:
         e = os.environ.get
         return cls(
             db_path=e("GUARD_DATABASE_URL") or e("GUARD_DB_PATH", "guard.db"),

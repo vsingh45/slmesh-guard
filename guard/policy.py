@@ -58,7 +58,7 @@ class Policy(BaseModel):
     tools: ToolRules = Field(default_factory=ToolRules)
 
     @classmethod
-    def from_yaml(cls, text: str) -> "Policy":
+    def from_yaml(cls, text: str) -> Policy:
         data = yaml.safe_load(text) or {}
         base = {k: dict(v) for k, v in _DEFAULT_ACTIONS.items()}
         for stage, acts in (data.get("actions") or {}).items():

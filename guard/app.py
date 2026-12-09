@@ -10,23 +10,21 @@ import time
 from typing import Any, Literal
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request
-from fastapi import Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
+from . import demo as demo_mod
+from . import passwords, policy_tools
 from .adapters import anthropic_format, openai_format
-from . import passwords
+from .agents import ask as ask_agent
+from .agents.view import AgentView
 from .auth import SESSION_COOKIE, RateLimiter, Tenant, bearer, load_tenant, require_admin, require_role
 from .config import Settings
 from .crypto import CryptoError, KeyVault, NotConfigured, Sealed
-from .models import Action, Stage, ToolInfo
-from .pipeline import Guard, RequestContext, summarize
-from . import demo as demo_mod
+from .models import Stage, ToolInfo
+from .pipeline import Guard, RequestContext
 from .policy import Policy
-from . import policy_tools
-from .agents import ask as ask_agent
-from .agents.view import AgentView
 from .slmesh_client import GuardBackend, LocalRulesBackend, SLMeshHTTPClient
 from .store import Store, new_id
 from .streaming import open_stream
@@ -332,7 +330,7 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
     @app.get("/v1/policy/yaml")
     async def policy_yaml(request: Request):
         t = tenant_of(request, "viewer")
-        row = store.get_tenant(t.id)
+        row = store.tenant(t.id)
         text = row["policy_yaml"] or policy_tools.policy_to_yaml(t.policy)
         return {"yaml": text, "is_default": not row["policy_yaml"]}
 
@@ -344,7 +342,7 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
     @app.post("/v1/policy/build")
     async def policy_build(request: Request, body: RuleIn):
         t = tenant_of(request, "viewer")
-        base = body.base_yaml if body.base_yaml is not None else (store.get_tenant(t.id)["policy_yaml"] or "")
+        base = body.base_yaml if body.base_yaml is not None else (store.tenant(t.id)["policy_yaml"] or "")
         try:
             return policy_tools.apply_rule(base, body.sentence)
         except policy_tools.RuleError as e:
@@ -457,7 +455,7 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
             require_role(t, "owner")  # applying a rule changes the policy
             # A person approved: apply the rule through the same path as a manual policy edit.
             try:
-                built = policy_tools.apply_rule(store.get_tenant(t.id)["policy_yaml"] or "", rule)
+                built = policy_tools.apply_rule(store.tenant(t.id)["policy_yaml"] or "", rule)
             except policy_tools.RuleError as e:
                 raise HTTPException(422, f"can't apply this rule: {e}") from e
             store.set_policy(t.id, built["yaml"])
@@ -556,12 +554,12 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
             raise HTTPException(429, "too many sign-in attempts; wait a minute")
         user = store.user_by_email(email)
         ok = passwords.verify(body.password, user["password_hash"] if user else None)
-        if not (ok and user and not user["disabled"]):
+        if user is None or not ok or user["disabled"]:
             raise HTTPException(401, "email or password is wrong")
         ws = store.workspaces_of(user["id"])
         if not ws:
             raise HTTPException(403, "this account is not a member of any workspace")
-        tid = body.workspace if body.workspace in {w["tenant_id"] for w in ws} else ws[0]["tenant_id"]
+        tid = str(body.workspace if body.workspace in {w["tenant_id"] for w in ws} else ws[0]["tenant_id"])
         token = store.create_session(user["id"], tid)
         store.add_audit(tid, f"user:{user['email']}", "auth.login")
         return session_reply(response, request, user, tid, token)
@@ -575,7 +573,9 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
         if old:
             store.end_session(old)
         token = store.create_session(t.user_id, body.workspace)
-        return session_reply(response, request, store.get_user(t.user_id), body.workspace, token)
+        u = store.get_user(t.user_id)
+        assert u is not None
+        return session_reply(response, request, u, body.workspace, token)
 
     @app.post("/v1/auth/logout")
     async def logout(request: Request, response: Response):
@@ -662,7 +662,7 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
     @app.get("/v1/data")
     async def data_settings(request: Request):
         t = tenant_of(request, "owner")
-        row = store.get_tenant(t.id)
+        row = store.tenant(t.id)
         return {"training_opt_in": bool(row["training_opt_in"]), "retention_days": row["retention_days"], "counts": store.data_counts(t.id),
                 "retention_note": "Older events, decided holds and proposals, finished jobs and unapproved labels are deleted daily. "
                                   "Pending holds and proposals stay until decided. Approved labels stay only if training is on. "

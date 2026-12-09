@@ -52,7 +52,7 @@ class Guard:
         allow_escalation = not fast and self.store.escalations_today(ctx.tenant_id) < policy.escalation_daily_cap
 
         req = CheckRequest(request_id=ctx.request_id, tenant_id=ctx.tenant_id, stage=stage,
-                           text=masked if not tool else args_to_text(masked_tool.name, masked_tool.arguments),
+                           text=args_to_text(masked_tool.name, masked_tool.arguments) if masked_tool else masked,
                            tool=masked_tool, allow_escalation=allow_escalation,
                            deadline_ms=min(policy.deadline_ms, 60) if fast else policy.deadline_ms)
         try:
@@ -73,6 +73,7 @@ class Guard:
                     decision = rule_decision.model_copy(update={"action": worst, "guard_available": False,
                                                                 "reasons": decision.reasons + rule_decision.reasons})
         else:
+            assert result is not None
             if result.escalated:
                 self.store.record_escalation(ctx.tenant_id)
             decision = policy.decide(stage, result.findings, tool, tool.arguments if tool else None)
@@ -103,8 +104,8 @@ class Guard:
 
         decision.latency_ms = int((time.perf_counter() - t0) * 1000)
         top = max(decision.findings, key=lambda f: f.probability, default=None)
-        log_text = ctx.vault.apply_spans(masked, name_spans, strip_kinds=set()) if not tool \
-            else args_to_text(masked_tool.name, masked_tool.arguments)
+        log_text = args_to_text(masked_tool.name, masked_tool.arguments) if masked_tool \
+            else ctx.vault.apply_spans(masked, name_spans, strip_kinds=set())
         if fast and decision.action in (Action.ALLOW, Action.LOG):
             ctx.decisions.append(decision)
             return StageResult(decision=decision, text=out_text)
@@ -117,10 +118,10 @@ class Guard:
             guard_available=decision.guard_available,
             findings=[f.model_dump(mode="json") for f in result.findings] if result else [],
             escalated=bool(result and result.escalated),
-            tool_name=tool.name if tool else None, tool_args=masked_tool.arguments if tool else None)
+            tool_name=tool.name if tool else None, tool_args=masked_tool.arguments if masked_tool else None)
         if decision.action == Action.HOLD and tool is not None:
             decision.hold_id = self.store.add_hold(ctx.tenant_id, decision.event_id, ctx.request_id, tool.name,
-                                                   masked_tool.arguments, decision.reasons)
+                                                   masked_tool.arguments if masked_tool else {}, decision.reasons)
         ctx.decisions.append(decision)
         return StageResult(decision=decision, text=out_text)
 

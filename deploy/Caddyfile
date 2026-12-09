@@ -1,0 +1,19 @@
+# One hostname. Caddy gets and renews the TLS certificate by itself.
+# The agents' SDK base_url is https://$GUARD_DOMAIN ; people open the same address in a browser.
+{$GUARD_DOMAIN} {
+	encode zstd gzip
+	# Model-provider calls and streams can run long: don't buffer, wait up to 5 minutes.
+	@api path /v1/* /health
+	reverse_proxy @api gateway:8080 {
+		flush_interval -1
+		transport http {
+			response_header_timeout 300s
+		}
+	}
+	reverse_proxy dashboard:3000
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+}

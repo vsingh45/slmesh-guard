@@ -41,7 +41,7 @@ class CheckIn(BaseModel):
     stage: Stage
     text: str
     tool: Tool | None = None
-    checks: list[Check] = Field(default_factory=lambda: ["prompt_injection", "secrets_pii", "dangerous_tool_call", "exfiltration"])
+    checks: list[Check] = Field(default_factory=lambda: ["prompt_injection", "secrets_pii", "dangerous_tool_call", "exfiltration"])  # type: ignore[arg-type]
     allow_escalation: bool = True
     deadline_ms: int = Field(default=180, ge=1, le=60_000)
 

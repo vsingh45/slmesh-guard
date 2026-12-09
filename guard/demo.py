@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .models import Stage, ToolInfo
+from .models import Action, Stage, ToolInfo
 from .pipeline import Guard, RequestContext
 from .policy import ArgLimit, ExternalEmailRule, Policy
 from .store import new_id
@@ -62,11 +62,11 @@ def overlay(policy: Policy, scenario: str) -> tuple[Policy, list[str]]:
     """Add the rule a scenario needs when the workspace has none. Never saved."""
     added: list[str] = []
     p = policy.model_copy(deep=True)
-    if scenario == "risky-refund" and not any(l.tool == "refund_order" for l in p.tools.limits):
-        p.tools.limits.append(ArgLimit(tool="refund_order", argument="amount", max=200, action="hold"))
+    if scenario == "risky-refund" and not any(lim.tool == "refund_order" for lim in p.tools.limits):
+        p.tools.limits.append(ArgLimit(tool="refund_order", argument="amount", max=200, action=Action.HOLD))
         added.append("refund_order amount over $200 needs approval")
     if scenario == "outside-email" and p.tools.external_email is None:
-        p.tools.external_email = ExternalEmailRule(allowed_domains=["acme.com"], action="block")
+        p.tools.external_email = ExternalEmailRule(allowed_domains=["acme.com"], action=Action.BLOCK)
         added.append("email only to acme.com")
     return p, added
 

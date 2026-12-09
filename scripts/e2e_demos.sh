@@ -3,6 +3,7 @@
 # outcomes appear in the events feed. Usage: docker compose up -d --build && scripts/e2e_demos.sh
 set -euo pipefail
 DASH=${DASH:-http://localhost:3000}
+GW=${GW:-http://localhost:8080}
 ADMIN=${GUARD_ADMIN_TOKEN:-dev-admin-token-change-me}
 j() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
 

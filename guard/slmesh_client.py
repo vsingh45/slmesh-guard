@@ -116,7 +116,7 @@ class LocalRulesBackend:
             risky = bool(ext) and req.stage in (Stage.TOOL_OUTPUT, Stage.TOOL_CALL)
             findings.append(Finding(check="exfiltration", label="risk" if risky else "safe",
                                     probability=0.8 if risky else 0.05, node="cheap",
-                                    spans=[Span(start=ext.start(), end=ext.end(), kind="exfil_target")] if risky else []))
+                                    spans=[Span(start=ext.start(), end=ext.end(), kind="exfil_target")] if (risky and ext) else []))
 
         if "dangerous_tool_call" in req.checks and req.tool is not None:
             risky = req.tool.name in _DANGEROUS_TOOLS

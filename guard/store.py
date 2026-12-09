@@ -11,7 +11,7 @@ import json
 import re
 import secrets
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -73,7 +73,7 @@ def migrate(engine: Engine) -> None:
 
 
 def now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def new_id(prefix: str) -> str:
@@ -114,7 +114,7 @@ class Store:
         self.dialect = self.engine.dialect.name
         migrate(self.engine)
 
-    def _exec(self, sql: str, args: tuple = ()) -> "Done":
+    def _exec(self, sql: str, args: tuple = ()) -> Done:
         s, p = _q(sql, args)
         with self.engine.begin() as c:
             return Done(c.execute(text(s), p).rowcount)
@@ -140,6 +140,12 @@ class Store:
 
     def get_tenant(self, tenant_id: str) -> dict[str, Any] | None:
         return self._one("SELECT * FROM tenants WHERE id=?", (tenant_id,))
+
+    def tenant(self, tenant_id: str) -> dict[str, Any]:
+        row = self.get_tenant(tenant_id)
+        if row is None:
+            raise KeyError(tenant_id)
+        return row
 
     def set_policy(self, tenant_id: str, policy_yaml: str) -> None:
         self._exec("UPDATE tenants SET policy_yaml=? WHERE id=?", (policy_yaml, tenant_id))
@@ -181,7 +187,8 @@ class Store:
         return eid
 
     def list_events(self, tenant_id: str, action: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
-        sql, args = "SELECT * FROM events WHERE tenant_id=?", [tenant_id]
+        sql = "SELECT * FROM events WHERE tenant_id=?"
+        args: list[Any] = [tenant_id]
         if action:
             sql += " AND action=?"
             args.append(action)
@@ -190,7 +197,7 @@ class Store:
         return [_event_out(r) for r in self._all(sql, tuple(args))]
 
     def events_since(self, tenant_id: str, hours: int, limit: int = 5000) -> list[dict[str, Any]]:
-        since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(timespec="seconds")
+        since = (datetime.now(UTC) - timedelta(hours=hours)).isoformat(timespec="seconds")
         return [_event_out(r) for r in self._all(
             "SELECT * FROM events WHERE tenant_id=? AND created_at>=? ORDER BY seq DESC LIMIT ?",
             (tenant_id, since, limit))]
@@ -217,7 +224,7 @@ class Store:
         return _event_out(row) if row else None
 
     def stats(self, tenant_id: str, hours: int) -> dict[str, Any]:
-        since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(timespec="seconds")
+        since = (datetime.now(UTC) - timedelta(hours=hours)).isoformat(timespec="seconds")
         rows = self._all("SELECT action, top_check, latency_ms, node, model_version, guard_available FROM events"
                          " WHERE tenant_id=? AND created_at>=?", (tenant_id, since))
         by_action: dict[str, int] = {}
@@ -449,11 +456,11 @@ class Store:
         return self._exec("DELETE FROM memberships WHERE user_id=? AND tenant_id=?", (user_id, tenant_id)).rowcount == 1
 
     def owner_count(self, tenant_id: str) -> int:
-        return self._one("SELECT COUNT(*) AS n FROM memberships WHERE tenant_id=? AND role='owner'", (tenant_id,))["n"]
+        return (self._one("SELECT COUNT(*) AS n FROM memberships WHERE tenant_id=? AND role='owner'", (tenant_id,)) or {"n": 0})["n"]
 
     def create_session(self, user_id: str, tenant_id: str, ttl_hours: int = 12) -> str:
         token = "gs_" + secrets.token_urlsafe(32)
-        exp = (datetime.now(timezone.utc) + timedelta(hours=ttl_hours)).isoformat(timespec="seconds")
+        exp = (datetime.now(UTC) + timedelta(hours=ttl_hours)).isoformat(timespec="seconds")
         self._exec("INSERT INTO sessions (token_hash,user_id,tenant_id,created_at,expires_at) VALUES (?,?,?,?,?)",
                    (hash_key(token), user_id, tenant_id, now(), exp))
         return token
@@ -497,14 +504,14 @@ class Store:
     def data_counts(self, tenant_id: str) -> dict[str, int]:
         out = {}
         for t in ("events", "holds", "labels", "proposals", "jobs"):
-            out[t] = self._one(f"SELECT COUNT(*) AS n FROM {t} WHERE tenant_id=?", (tenant_id,))["n"]
-        out["approved_labels"] = self._one("SELECT COUNT(*) AS n FROM labels WHERE tenant_id=? AND status='approved'", (tenant_id,))["n"]
+            out[t] = (self._one(f"SELECT COUNT(*) AS n FROM {t} WHERE tenant_id=?", (tenant_id,)) or {"n": 0})["n"]
+        out["approved_labels"] = (self._one("SELECT COUNT(*) AS n FROM labels WHERE tenant_id=? AND status='approved'", (tenant_id,)) or {"n": 0})["n"]
         return out
 
     def purge_expired(self, tenant_id: str, days: int) -> dict[str, int]:
         """Delete what is older than the retention window. Pending holds and proposals stay until someone decides them,
         and approved labels of a workspace that opted in to training stay (they are an explicit contribution)."""
-        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+        cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="seconds")
         opted = bool((self.get_tenant(tenant_id) or {}).get("training_opt_in"))
         n = {
             "events": self._exec("DELETE FROM events WHERE tenant_id=? AND created_at<?", (tenant_id, cutoff)).rowcount,
@@ -514,7 +521,7 @@ class Store:
             "labels": self._exec("DELETE FROM labels WHERE tenant_id=? AND created_at<?" + ("" if not opted else " AND status<>'approved'"), (tenant_id, cutoff)).rowcount,
         }
         n["escalations"] = self._exec("DELETE FROM escalations WHERE tenant_id=? AND day<?", (tenant_id, cutoff[:10])).rowcount
-        keep = (datetime.now(timezone.utc) - timedelta(days=self.AUDIT_KEEP_DAYS)).isoformat(timespec="seconds")
+        keep = (datetime.now(UTC) - timedelta(days=self.AUDIT_KEEP_DAYS)).isoformat(timespec="seconds")
         n["audit"] = self._exec("DELETE FROM audit_log WHERE tenant_id=? AND at<?", (tenant_id, keep)).rowcount
         self._exec("DELETE FROM sessions WHERE expires_at<?", (now(),))
         return n

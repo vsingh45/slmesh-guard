@@ -3,9 +3,6 @@ from __future__ import annotations
 
 import json
 
-import httpx
-import pytest
-
 from guard.models import CheckResult, Finding
 from guard.streaming import TextGate
 
@@ -63,6 +60,7 @@ def test_long_sentence_without_punctuation_is_released_in_pieces_but_secret_stil
 
 def test_holdback_keeps_the_tail_of_an_open_sentence():
     import asyncio
+
     from guard.pipeline import Guard, RequestContext
     from guard.policy import Policy
     from guard.slmesh_client import LocalRulesBackend

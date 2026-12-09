@@ -1,0 +1,43 @@
+# Production overlay for one VM:  docker compose -f docker-compose.yml -f docker-compose.real.yml -f docker-compose.prod.yml up -d
+# Only Caddy (80/443) is reachable from outside; every secret must come from .env (no defaults). See docs/DEPLOY.md.
+services:
+  gateway:
+    ports: !reset []
+    restart: unless-stopped
+    environment:
+      GUARD_ADMIN_TOKEN: "${GUARD_ADMIN_TOKEN:?set GUARD_ADMIN_TOKEN in .env}"
+      SLMESH_SERVICE_TOKEN: "${SLMESH_SERVICE_TOKEN:?set SLMESH_SERVICE_TOKEN in .env}"
+      GUARD_MASTER_KEY: "${GUARD_MASTER_KEY:?run python -m guard.admin gen-master-key}"
+      GUARD_DATABASE_URL: "postgresql://guard:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/guard"
+      GUARD_API_KEY_ROLE: agent
+  worker:
+    restart: unless-stopped
+    environment:
+      SLMESH_SERVICE_TOKEN: "${SLMESH_SERVICE_TOKEN:?set SLMESH_SERVICE_TOKEN in .env}"
+      GUARD_DATABASE_URL: "postgresql://guard:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/guard"
+  dashboard:
+    ports: !reset []
+    restart: unless-stopped
+  slmesh-core:
+    ports: !reset []
+    restart: unless-stopped
+    environment:
+      SLMESH_SERVICE_TOKEN: "${SLMESH_SERVICE_TOKEN:?set SLMESH_SERVICE_TOKEN in .env}"
+  postgres:
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
+  redis:
+    restart: unless-stopped
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      GUARD_DOMAIN: "${GUARD_DOMAIN:?set GUARD_DOMAIN in .env (e.g. guard.example.com)}"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on: [dashboard, gateway]
+volumes:
+  caddy-data:

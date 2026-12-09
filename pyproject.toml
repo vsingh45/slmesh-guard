@@ -20,3 +20,24 @@ include = ["guard*", "mock_slmesh*"]
 testpaths = ["tests"]
 pythonpath = ["."]
 markers = ["mock_only: needs the mock SLMesh's magic markers; skipped for a real target"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py311"
+extend-exclude = ["web", "sdk"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501", "B008", "UP042", "E701", "E702", "E731"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E741", "B011", "F841", "B017"]
+"guard/migrations/*" = ["I001", "E402"]
+
+[tool.mypy]
+python_version = "3.11"
+files = ["guard", "mock_slmesh"]
+ignore_missing_imports = true
+warn_unused_ignores = false
+check_untyped_defs = false
+disallow_untyped_defs = false
