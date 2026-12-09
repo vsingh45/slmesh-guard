@@ -1,0 +1,148 @@
+# PLAN.md: SLMesh Guard wrapper, v0.1 → v0.2
+
+Status: **plan only, waiting for review.** No feature code written yet.
+Branch: `wrapper-v0.2` (local only, never pushed). Core repo `All-Proj/slmesh` is never touched.
+
+## 0. Baseline (verified 2026-12-09)
+
+- `pytest -q`: **16 passed** in 0.15 s (Python 3.11 venv at `~/slmesh-work/guard-venv`;
+  the machine default is 3.8, which the repo cannot use: it needs ≥3.11).
+- Repo was not under git. I ran `git init`, committed the untouched v0.1 as the baseline on
+  `main`, and cut `wrapper-v0.2`.
+- Code is ~1.7k lines: `guard/app.py` (routes), `pipeline.py` (mask → backend → policy → log),
+  `slmesh_client.py` (HTTP client + `LocalRulesBackend`), `store.py` (SQLite), `policy.py`,
+  `masking.py`, two provider adapters, SDKs in `sdk/`.
+
+## 1. What I found that shapes the plan
+
+| # | Finding | Effect |
+|---|---|---|
+| F1 | `events` stores only the *top* check (one probability, one node, one explanation). | Phase 2's "what would this rule have done to the last 7 days" needs every finding. I add a `findings` JSON column; old rows replay from their top check only. |
+| F2 | The gateway stores only a masked ~excerpt per event, never the conversation. | Agent trace (screen 5) can show stage, result, node, time for real requests, but not full chat. See Q2. |
+| F3 | `list_events` already returns `node`, `model_version`, `explanation`. | Phase 1 item 3 is mostly exposing them properly (detail endpoint, `decided_by`, node-share stats) and testing them. |
+| F4 | `Finding.node` allows `"rule"`; CONTRACT.md allows only `cheap / slm / big`. | Wrapper-side tool-rule decisions are labelled `rule`. Harmless, but the real service must never send it. Goes in CONTRACT_CHANGES.md as a note, not a change. |
+| F5 | The contract's `/v1/health` is never called by the gateway. | I add a health probe (used by compose health checks and the "guard-model card"). |
+| F6 | Auth is one tenant API key; `X-Guard-User` is a free-text header (spoofable). | Until Phase 4 login, the dashboard signs in with a tenant key. Approvals are attributed to whatever the header says. Acceptable for dev only; flagged. |
+| F7 | Upstream always forwarded with `stream: false`; stream is replayed. | Phase 4 item 14 is a real change to `upstream.py` and both adapters. |
+| F8 | No endpoint to list or revoke API keys (`revoke_key` exists in the store only). | Setup screen needs two new endpoints. |
+| F9 | Repo sits in iCloud `~/Documents`. | Disk pressure can evict files and make reads time out (seen before). Venv, `node_modules` and Docker data go outside it. Avoid `sed -i`. |
+
+## 2. Working rules I will follow
+
+Small commits on `wrapper-v0.2`; never push; no `.env`, secrets or customer data in git or
+tests; all 16 existing tests stay green; every feature ships with tests; stop for review after
+each phase with: what changed, test results, open questions. Contract changes only through
+`CONTRACT_CHANGES.md`, then I ask you.
+
+## 3. Phases
+
+### Phase 1: connect to SLMesh core (items 1–3)
+
+1. **Mock SLMesh + contract tests** (`tests/contract/`).
+   - `mock_slmesh/`: a small FastAPI service built from CONTRACT.md. Bearer auth, 422 on malformed
+     body, honours `allow_escalation` (never returns `big` or `escalated: true` when false), honours
+     `deadline_ms`, `GET /v1/health`. Controllable by magic phrases/headers for slow, 500, bad JSON
+     and escalation cases (used by load and fail-mode tests). Runs standalone as the compose image.
+   - A suite parameterised on `CONTRACT_TARGET=mock|<url>` so the other agent can run it against the
+     real service: request/response schemas, auth (missing/wrong token → 401/403), 422 on bad input,
+     `deadline_ms` respected, `allow_escalation=false` respected, probabilities in [0,1], spans inside
+     `text`, `health`. Documented in `tests/contract/README.md` with a one-line command.
+2. **docker-compose**: `gateway`, `slmesh-core` (image `slmesh-core`, port 8000; `profiles` let the mock
+   stand in until the real image exists), `postgres`, `redis`. Postgres/Redis are in compose now but
+   the gateway only uses them from Phase 4. Health checks on all; `depends_on: condition:
+   service_healthy` for postgres/redis only (not slmesh-core, so the gateway can start without it).
+   Test that stopping slmesh-core gives `fail_mode` behaviour, via a compose-driven e2e script and an
+   in-process equivalent in pytest.
+3. **Events API**: `GET /v1/events/{id}`; each event returns `decided_by` (node), `model_version`,
+   `explanation`, `findings`. `GET /v1/guard/model` returns live version (from `/v1/health`, cached) and
+   share of checks per node over a range. `/v1/stats` gains `by_node`.
+
+### Phase 2: dashboard web app (items 4–9), `web/`, React + TypeScript + Vite
+
+Plain CSS with variables (accent `#3730A3`), Inter + Space Grotesk self-hosted, chips per action,
+semantic HTML, 4.5:1 contrast checked with a script, layouts tested at 360 px.
+
+New API (only where needed): `GET /v1/events/{id}`, `GET /v1/requests/{request_id}` (trace),
+`GET /v1/keys`, `POST /v1/keys`, `DELETE /v1/keys/{prefix}`, `POST /v1/policy/validate`,
+`POST /v1/policy/preview` (replay stored findings for 7 days against a candidate policy; returns
+counts per action change + sample events), `POST /v1/demo/{scenario}`.
+
+Screens: Overview, Agent trace (+ demo mode: poisoned web page, risky refund, secret in logs),
+Approvals (shows `X-Guard-Approved-Hold: <id>` after approve), Labeling queue, Policies (YAML editor +
+English rule builder + 7-day preview), Setup (keys + Python/TS/curl snippets).
+
+Tests: Vitest + React Testing Library for components, API-client tests against mock responses,
+a Playwright smoke run of the 4 demo cases against the running stack (Playwright is a dev-only dependency,
+see Q5). Backend tests for each new endpoint.
+
+### Phase 3: agentic features (items 10–12), never on the request path
+
+- Separate `guard/agents/` package and a separate worker process (`python -m guard.agents.worker`).
+  The gateway request path never imports it (enforced by a test).
+- **Ops inbox**: table `proposals(kind, payload, status, ...)`. The worker only INSERTs proposals.
+  Approve/Edit/Reject endpoints require a person; applying a proposal calls the same human-gated
+  endpoints as the UI. A test asserts the worker's DB role/code path cannot write policies, holds
+  or label approvals.
+- **Attack my agent**: red-team suite (injection in tool output, secret leaks, risky tool calls,
+  outside-email exfiltration, cost-escalation trigger text) sent through the gateway to a **sandbox
+  tenant with a fake upstream**, so no provider key or cost. Events are tagged `sandbox` and excluded
+  from stats, labels and exports. Scorecard + suggested fixes (policy snippets, as proposals).
+- **Ask the guard**: answers over the tenant's own events. See Q4 on how.
+
+### Phase 4: harden and deploy (items 13–19)
+
+13. SQLAlchemy Core + Alembic + psycopg3; same `Store` interface; SQLite kept for unit tests.
+    Redis token bucket (Lua script) and escalation counters. Test with 2 gateway processes.
+14. Streaming: forward `stream: true`, hold back a short buffer, run cheap local checks per sentence,
+    cut the stream when a block fires; tool-call deltas fully buffered and checked before release.
+    Documented limit: text already sent cannot be recalled.
+15. Envelope encryption for provider keys (per-tenant data key wrapped by a master key from env, with a
+    KMS interface and local implementation); keys never logged; log-scrubbing test.
+16. Users, workspaces, roles (owner/reviewer/viewer), sessions, audit log; replaces `X-Guard-User`.
+17. Retention job per tenant, `DELETE /v1/tenant/data`, training opt-in toggle in UI.
+18. GitHub Actions: ruff, mypy, pytest (unit, contract vs mock, e2e), web lint/typecheck/test/build,
+    Docker builds. Deployment guide for one GPU VM.
+19. Load test (k6 or a pure-Python locust-free script, see Q5) against the mock: target gateway
+    overhead <20 ms p95, measured as (gateway latency − direct upstream latency).
+
+## 4. Open questions (need your answer before the phase that depends on them)
+
+- **Q1 (Phase 2)**: Until Phase 4 login exists, the dashboard authenticates with a tenant API key
+  pasted in the browser and held in memory only. OK? (Alternative: build login first, delaying
+  Phase 2.)
+- **Q2 (Phase 2)**: For real requests, should the gateway store the **masked** conversation turns so
+  the Agent trace can show chat? Default in this plan: **no**, only masked excerpts plus stage/node/
+  result/time; the chat pane is full for demo scenarios and shows excerpts for real ones. Storing
+  masked chats is a privacy/retention decision (ties to item 17).
+- **Q3 (Phase 1)**: `slmesh-core` image name only exists as a name today. I'll ship the mock as
+  `slmesh-core-mock` and let compose use `profiles: [mock]`/`[real]`. OK?
+- **Q4 (Phase 3)**: "Ask the guard" and incident write-ups need language generation. Options:
+  (a) deterministic: structured queries over events with templated text, no LLM, no cost;
+  (b) LLM via the tenant's own upstream key, paid by the tenant, off by default. I recommend (a)
+  first and (b) behind a flag. Your call, since (b) sends masked event text to a model provider.
+- **Q5 (dependencies, ask before adding)**: Python: `sqlalchemy`, `alembic`, `psycopg[binary]`,
+  `redis`, `cryptography`, `argon2-cffi` (passwords), plus dev `ruff`, `mypy`. Web: `react`,
+  `react-dom`, `react-router-dom`, `vite`, `typescript`, `vitest`, testing-library; chart by hand-rolled
+  SVG (no chart library) and a plain `<textarea>` YAML editor with server-side validation (no
+  CodeMirror). Optional e2e: `playwright`. Load test: `k6` binary vs a small `httpx` script.
+  I need a yes/no on the Python and web lists; I'd skip Playwright and k6 unless you want them.
+  No paid services are planned. Billing/Stripe: not touched.
+- **Q6**: OK that the repo stays under iCloud `~/Documents`, with venv/node_modules outside it?
+
+## 5. Candidate CONTRACT_CHANGES.md items (not written yet, not applied)
+
+1. Document that `node: "rule"` is wrapper-only and never sent by the core.
+2. Ask whether the core can return a result-level `decided_by` (highest-risk finding's node) so the
+   wrapper doesn't infer it.
+3. Add `X-Request-Id`/`sandbox: true` flag so red-team traffic is not used for learning.
+   (The wrapper can handle this on its own side; only raise it if the core logs requests.)
+
+## 6. Progress
+
+| Phase | Status | Tests |
+|---|---|---|
+| 0 Baseline + plan | done (plan awaiting review) | 16 passed |
+| 1 Connect to core | not started | |
+| 2 Dashboard | not started | |
+| 3 Agentic features | not started | |
+| 4 Harden and deploy | not started | |
