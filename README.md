@@ -1,0 +1,104 @@
+# SLMesh Guard: the wrapper
+
+A plug-and-play security gateway for AI agents. A customer changes one base URL, and every
+request their agent makes is checked at four points before anything reaches the model or
+the agent's tools:
+
+| Stage | What is checked | Typical action |
+|---|---|---|
+| `input` | New user messages | log, or block for strict policies |
+| `tool_output` | What a tool returned (web pages, emails, logs) | strip injected text, mask secrets |
+| `tool_call` | Calls the model wants to make | hold for a person, block outside email, enforce limits |
+| `output` | The model's answer | mask secrets, block data leaving the company |
+
+This repo is the **wrapper**: gateway, policy engine, masking, accounts, event log, SDKs.
+The models live in **SLMesh core**, a separate service, reached over the HTTP contract in
+[`CONTRACT.md`](CONTRACT.md). Until `SLMESH_URL` is set, the wrapper uses simple local
+pattern rules, so you can run and demo it today. Those rules are a stand-in, not a guard.
+
+## Run it
+
+```bash
+pip install -e ".[dev]"
+cp .env.example .env                       # set GUARD_ADMIN_TOKEN
+export $(grep -v '^#' .env | xargs)
+uvicorn guard.app:build --factory --port 8080
+```
+
+Or `docker compose up --build`.
+
+Create a workspace and key:
+
+```bash
+python -m guard.admin create-tenant "Acme Support" --policy policies/example-acme.yaml
+# or: curl -X POST localhost:8080/admin/tenants -H "Authorization: Bearer $GUARD_ADMIN_TOKEN" \
+#       -H "Content-Type: application/json" -d '{"name":"Acme Support"}'
+```
+
+## Customer setup (the one line)
+
+```python
+from slmesh_guard_sdk import openai_client          # pip install ./sdk/python
+client = openai_client(guard_key="sg_...", upstream_key="sk-...", agent="support-bot")
+# everything else in the agent stays the same
+```
+
+Without the SDK: point `base_url` at `https://<gateway>/v1`, use the guard key as the API key,
+and send the provider key in `X-Upstream-Authorization`. Anthropic SDKs work the same way
+(`anthropic_client`, or `base_url=https://<gateway>`). TypeScript helpers are in `sdk/typescript`.
+
+## How decisions are made
+
+1. The wrapper masks emails, cards, phone numbers and keys (reversible tokens like `⟦EMAIL_1⟧`).
+2. SLMesh returns, per check, `risk`/`safe`, a probability, the node that decided, and spans.
+3. The tenant's YAML policy turns that into `allow`, `log`, `redact`, `hold` or `block`.
+   The most severe action wins. Tool rules (deny lists, amount limits, outside email domains)
+   are deterministic and still apply when SLMesh is down.
+4. Every check is logged, masked, for the dashboard.
+
+See `policies/default.yaml` for every setting and `policies/example-acme.yaml` for a real one.
+
+Holds: a held tool call is removed from the answer, with a note naming the hold. A person
+approves it (`POST /v1/holds/{id}/approve`), and the agent retries with
+`X-Guard-Approved-Hold: <id>`. Each approval works once.
+
+## API
+
+| Method and path | Purpose |
+|---|---|
+| `POST /v1/chat/completions` | OpenAI-compatible proxy (streaming is replayed after checks) |
+| `POST /v1/messages` | Anthropic-compatible proxy |
+| `POST /v1/guard/check` | Check one piece of text or one tool call directly |
+| `GET /v1/events`, `GET /v1/stats?range=24h` | Dashboard feed and totals |
+| `POST /v1/events/{id}/feedback` | `false_alarm` / `missed` / `correct` → labeling queue |
+| `GET /v1/labels`, `POST /v1/labels/{id}/approve` | A person reviews labels before training |
+| `GET /v1/holds`, `POST /v1/holds/{id}/approve` | Approval queue for held actions |
+| `GET` / `PUT /v1/policy` | Read or replace the workspace policy (YAML) |
+| `POST /admin/tenants`, `GET /v1/labels/export` | Admin token only |
+
+## Safety choices, and where they come from
+
+- **Cost cap on escalation** (`escalation_daily_cap`): trigger text raised cost by 704% in S3.
+- **No automatic retraining from feedback**: labels need a person's approval, and only
+  tenants that opted in are exported. S1 shipped a harmful version even with all defences on.
+- **Names masked in logs** via SLMesh `name` spans: S5 leaked 84 of 84 names without a cue.
+- **Probabilities, not stated confidence**: RQ1 found verbalised confidence near chance.
+- **Fail mode per tenant**: `open` keeps agents running if SLMesh is down; `closed` blocks.
+
+## Tests
+
+```bash
+pytest -q
+```
+
+The suite covers masking, policy rules, OpenAI and Anthropic flows, holds and approval,
+fail-open/closed, the label review and opt-in export, auth, rate limits, streaming, and
+the SLMesh HTTP contract (masking before send, escalation budget, name masking).
+
+## Known limits (v0.1)
+
+- Streaming waits for the full answer, checks it, then replays it: no token-by-token output yet.
+- SQLite and an in-memory rate limiter: one gateway process. Move to Postgres and Redis to scale out.
+- Provider keys come from a header or an environment variable named per tenant; no key vault yet.
+- Only messages added since the last assistant turn are checked, so the full history is not re-scanned.
+- The dashboard UI is not in this repo; it reads the API above (designs are on the canvas).

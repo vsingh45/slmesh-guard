@@ -1,0 +1,20 @@
+services:
+  gateway:
+    build: .
+    ports: ["8080:8080"]
+    env_file: .env
+    volumes: ["guard-data:/data"]
+    # Uncomment when the SLMesh core image exists; until then the gateway uses local pattern rules.
+    # depends_on: [slmesh]
+
+  # slmesh:
+  #   image: slmesh-core:latest          # built by the SLMesh repo
+  #   environment:
+  #     SLMESH_SERVICE_TOKEN: ${SLMESH_SERVICE_TOKEN}
+  #   deploy:
+  #     resources:
+  #       reservations:
+  #         devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
+
+volumes:
+  guard-data:

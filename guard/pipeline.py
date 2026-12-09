@@ -1,0 +1,126 @@
+"""One check: mask → SLMesh → policy → transform text → log.
+
+Called four times per proxied request at most: user input, each tool output, each tool
+call in the model's answer, and the answer text.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+from .masking import Vault, args_to_text, excerpt
+from .models import Action, CheckRequest, Decision, Stage, ToolInfo
+from .policy import Policy
+from .slmesh_client import GuardBackend, GuardUnavailable
+from .store import Store
+
+
+@dataclass
+class RequestContext:
+    tenant_id: str
+    request_id: str
+    policy: Policy
+    agent: str | None = None
+    vault: Vault = field(default_factory=Vault)
+    approved_holds: list[str] = field(default_factory=list)  # from X-Guard-Approved-Hold
+    decisions: list[Decision] = field(default_factory=list)
+
+    @property
+    def worst(self) -> Action:
+        return max((d.action for d in self.decisions), key=lambda a: a.rank, default=Action.ALLOW)
+
+
+@dataclass
+class StageResult:
+    decision: Decision
+    text: str  # what to send on (upstream or back to the agent)
+
+
+class Guard:
+    def __init__(self, backend: GuardBackend, store: Store) -> None:
+        self.backend = backend
+        self.store = store
+
+    async def check(self, ctx: RequestContext, stage: Stage, text: str, tool: ToolInfo | None = None) -> StageResult:
+        policy = ctx.policy
+        t0 = time.perf_counter()
+        masked = ctx.vault.mask(text)
+        masked_tool = ToolInfo(name=tool.name, arguments=ctx.vault.mask_obj(tool.arguments)) if tool else None
+        allow_escalation = self.store.escalations_today(ctx.tenant_id) < policy.escalation_daily_cap
+
+        req = CheckRequest(request_id=ctx.request_id, tenant_id=ctx.tenant_id, stage=stage,
+                           text=masked if not tool else args_to_text(masked_tool.name, masked_tool.arguments),
+                           tool=masked_tool, allow_escalation=allow_escalation, deadline_ms=policy.deadline_ms)
+        try:
+            result = await self.backend.check(req)
+            available = True
+        except GuardUnavailable:
+            result, available = None, False
+
+        if not available:
+            action = Action.BLOCK if policy.fail_mode == "closed" else Action.LOG
+            decision = Decision(action=action, reasons=[f"guard unavailable, fail_mode={policy.fail_mode}"],
+                                guard_available=False)
+            # Tool rules are deterministic, so they still apply with SLMesh down.
+            if tool is not None:
+                rule_decision = policy.decide(stage, [], tool, tool.arguments)
+                if rule_decision.action.rank > decision.action.rank:
+                    decision = rule_decision.model_copy(update={"guard_available": False,
+                                                                "reasons": decision.reasons + rule_decision.reasons})
+        else:
+            if result.escalated:
+                self.store.record_escalation(ctx.tenant_id)
+            decision = policy.decide(stage, result.findings, tool, tool.arguments if tool else None)
+            decision.model_version = result.model_version
+
+        # A person approved this exact tool earlier: let it through once.
+        if decision.action == Action.HOLD and tool is not None:
+            for hid in list(ctx.approved_holds):
+                hold = self.store.get_hold(ctx.tenant_id, hid)
+                if hold and hold["tool_name"] == tool.name and self.store.consume_hold(ctx.tenant_id, hid):
+                    ctx.approved_holds.remove(hid)
+                    decision.action = Action.ALLOW
+                    decision.reasons.append(f"approved by a person (hold {hid})")
+                    break
+
+        # Build the text to pass on.
+        name_spans = [s for f in (result.findings if result else []) for s in f.spans if s.kind == "name"]
+        spans = decision.strip_spans + name_spans
+        if decision.action == Action.REDACT and stage == Stage.TOOL_OUTPUT and not decision.strip_spans \
+                and any(f.check != "secrets_pii" for f in decision.findings):
+            cleaned_masked = "[tool output removed by guard: " + "; ".join(decision.reasons) + "]"
+        else:
+            cleaned_masked = ctx.vault.apply_spans(masked, spans, strip_kinds={"injection", "exfil_target", "other"})
+        keep = None if not policy.mask_pii_upstream else {"EMAIL", "CARD", "PHONE", "NAME"}
+        out_text = ctx.vault.unmask(cleaned_masked, keep_masked=keep)
+
+        decision.latency_ms = int((time.perf_counter() - t0) * 1000)
+        top = max(decision.findings, key=lambda f: f.probability, default=None)
+        log_text = ctx.vault.apply_spans(masked, name_spans, strip_kinds=set()) if not tool \
+            else args_to_text(masked_tool.name, masked_tool.arguments)
+        decision.event_id = self.store.add_event(
+            tenant_id=ctx.tenant_id, request_id=ctx.request_id, agent=ctx.agent, stage=stage.value,
+            action=decision.action.value, top_check=top.check if top else None, node=decision.node,
+            probability=decision.probability, latency_ms=decision.latency_ms, model_version=decision.model_version,
+            excerpt=excerpt(log_text), reasons=decision.reasons,
+            explanation=next((f.explanation for f in decision.findings if f.explanation), None),
+            guard_available=decision.guard_available)
+        if decision.action == Action.HOLD and tool is not None:
+            decision.hold_id = self.store.add_hold(ctx.tenant_id, decision.event_id, ctx.request_id, tool.name,
+                                                   masked_tool.arguments, decision.reasons)
+        ctx.decisions.append(decision)
+        return StageResult(decision=decision, text=out_text)
+
+
+def notice(decision: Decision, what: str) -> str:
+    why = "; ".join(decision.reasons) or "policy"
+    if decision.action == Action.HOLD:
+        return f"[{what} held for approval by the guard (hold {decision.hold_id}): {why}]"
+    return f"[{what} blocked by the guard: {why}]"
+
+
+def summarize(ctx: RequestContext) -> dict[str, Any]:
+    return {"request_id": ctx.request_id, "worst_action": ctx.worst.value,
+            "checks": [{"action": d.action.value, "reasons": d.reasons, "event_id": d.event_id,
+                        "hold_id": d.hold_id} for d in ctx.decisions]}
