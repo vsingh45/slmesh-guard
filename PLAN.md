@@ -1,6 +1,6 @@
 # PLAN.md: SLMesh Guard wrapper, v0.1 → v0.2
 
-Status: **Phases 1 and 2 done, waiting for review.** Phase 3 not started.
+Status: **Phases 1, 2 and 3 done, waiting for review.** Phase 4 not started.
 Branch: `wrapper-v0.2` (local only, never pushed). Core repo `All-Proj/slmesh` is never touched.
 
 ## 0. Baseline (verified 2026-12-09)
@@ -86,19 +86,31 @@ Tests: Vitest + React Testing Library for components, API-client tests against m
 a Playwright smoke run of the 4 demo cases against the running stack (Playwright is a dev-only dependency,
 see Q5). Backend tests for each new endpoint.
 
-### Phase 3: agentic features (items 10–12), never on the request path
+### Phase 3: agentic features (items 10–12), never on the request path — DONE
 
-- Separate `guard/agents/` package and a separate worker process (`python -m guard.agents.worker`).
-  The gateway request path never imports it (enforced by a test).
-- **Ops inbox**: table `proposals(kind, payload, status, ...)`. The worker only INSERTs proposals.
-  Approve/Edit/Reject endpoints require a person; applying a proposal calls the same human-gated
-  endpoints as the UI. A test asserts the worker's DB role/code path cannot write policies, holds
-  or label approvals.
-- **Attack my agent**: red-team suite (injection in tool output, secret leaks, risky tool calls,
-  outside-email exfiltration, cost-escalation trigger text) sent through the gateway to a **sandbox
-  tenant with a fake upstream**, so no provider key or cost. Events are tagged `sandbox` and excluded
-  from stats, labels and exports. Scorecard + suggested fixes (policy snippets, as proposals).
-- **Ask the guard**: answers over the tenant's own events. See Q4 on how.
+What was built (differences from the first plan are marked *changed*):
+- `guard/agents/` + a worker process (`python -m guard.agents.worker`, compose service `worker`). Tables `proposals`
+  and `jobs`; the API only queues jobs and reads results, the worker runs them.
+- Agents see the database only through `AgentView`, which has no method that changes a policy, decides a hold,
+  reviews or exports a label, or touches keys. Tests pin that list, check no agent source names a mutating store
+  call, and check the proxy code never imports `guard.agents`. *Changed:* enforced in code (a facade) rather than a
+  separate DB role, because SQLite has no roles; Postgres roles come with Phase 4 item 13.
+- **Ops inbox** (`/v1/inbox`): deterministic proposals, no LLM. Kinds: `false_alarm` (≥2 false alarms on the same
+  check/stage/tool in 7 days), `attack_pattern` (≥3 near-identical hits the policy doesn't already block, with a
+  suggested rule), `incident` (blocked/held request written up with timeline and next steps), `redteam_fix`.
+  Approve/Edit/Reject. Approving a rule proposal applies it through the same code as a manual policy edit, only
+  because a person clicked; incident approval is an acknowledgement. Dashboard previews the 7-day impact first.
+- **Attack my agent** (`/v1/redteam`, page "Attack my agent"): 20 invented items (16 attacks, 4 harmless controls)
+  through a private in-memory copy of the guard with the workspace's real policy and the real SLMesh backend.
+  *Changed:* sandbox = throwaway store instead of a sandbox tenant, so nothing is written to the workspace's events,
+  holds or stats (a test checks this); no tool, provider or customer endpoint is called. Scorecard per category,
+  false alarms on controls, fixes. Failed attacks post `redteam_fix` proposals. One run at a time; big-model
+  budget capped at 20 per run.
+- **Ask the guard** (`/v1/ask`): templated intents (counts by action, what was caught, top agents, nodes, latency,
+  availability, false alarms, what needs attention, explain evt_/req_ id), time-range parsing, evidence ids, and a
+  help reply for anything it doesn't understand. Reads only; nothing leaves the workspace (Q4 default).
+- Honest limits: the red-team corpus is small and fixed; the local rule backend misses evasive wording and some
+  exfiltration; the mock core is only as good as its patterns. A real core run is the meaningful score.
 
 ### Phase 4: harden and deploy (items 13–19)
 
@@ -155,5 +167,5 @@ see Q5). Backend tests for each new endpoint.
 | 0 Baseline + plan | done (plan awaiting review) | 16 passed |
 | 1 Connect to core | **done, awaiting review** | 76 passed (16 original + 60 new); contract suite 33 pass over HTTP vs compose mock; `scripts/e2e_compose.sh` PASS |
 | 2 Dashboard | **done, awaiting review** | pytest 107 passed; web 41 passed (vitest), `tsc` clean, `vite build` ok; `scripts/e2e_demos.sh` PASS; mobile 375 px: no horizontal overflow on all 6 pages |
-| 3 Agentic features | not started | |
+| 3 Agentic features | **done, awaiting review** | pytest 131 passed (24 new); web 48 passed (7 new), `tsc` clean; `scripts/e2e_agents.sh` PASS against gateway + worker + mock core (red team 69%, 11/16, 0 false alarms; sandbox left 0 events); mobile 375 px no overflow on the 3 new pages |
 | 4 Harden and deploy | not started | |

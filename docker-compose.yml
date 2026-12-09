@@ -23,6 +23,18 @@ services:
       timeout: 3s
       retries: 10
 
+  # Background agents (ops inbox scans, red-team runs). Separate process: never on the request path.
+  worker:
+    build: .
+    command: ["python", "-m", "guard.agents.worker"]
+    environment:
+      SLMESH_URL: ${SLMESH_URL:-http://slmesh-core:8000}
+      SLMESH_SERVICE_TOKEN: ${SLMESH_SERVICE_TOKEN:-dev-service-token}
+      AGENTS_SCAN_INTERVAL_S: ${AGENTS_SCAN_INTERVAL_S:-900}
+    volumes: ["guard-data:/data"]
+    depends_on:
+      gateway: {condition: service_healthy}
+
   dashboard:
     build: ./web
     ports: ["3000:3000"]

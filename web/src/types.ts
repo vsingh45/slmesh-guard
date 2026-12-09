@@ -34,3 +34,18 @@ export interface DemoRun { scenario: string; title: string; blurb: string; reque
 export interface DemoInfo { id: string; title: string; blurb: string }
 export interface Validation { valid: boolean; error: string | null; line: number | null; warnings: string[] }
 export interface Preview { events_replayed: number; skipped: number; changed: number; changes: Record<string, number>; notes: string[]; samples: Array<{ event_id: string; stage: Stage; agent: string | null; excerpt: string | null; was: Action; would_be: Action; reasons: string[] }> }
+
+export interface Proposal {
+  id: string; kind: "false_alarm" | "attack_pattern" | "incident" | "redteam_fix"; title: string; summary: string;
+  body: { suggested_rule?: string | null; markdown?: string; count?: number; needs_edit?: string | null; event_ids?: string[]; request_id?: string };
+  status: "pending" | "approved" | "rejected"; edited: boolean; created_at: string; decided_at: string | null; decided_by: string | null;
+}
+export interface Job<T = unknown> { id: string; kind: string; status: "queued" | "running" | "done" | "failed"; result: T | null; error: string | null; created_at: string; finished_at: string | null }
+export interface RedTeamResult {
+  attacks: number; stopped: number; controls: number; false_alarms: number; score: number; sandbox: string; proposals_created: number;
+  guard_unavailable_checks: number; categories: Array<{ name: string; total: number; stopped: number }>;
+  results: Array<{ id: string; category: string; title: string; stage: Stage; expect: "stop" | "pass"; outcome: "stopped" | "missed" | "ok" | "false_alarm"; passed: boolean; action: Action; decided_by: string; reasons: string[] }>;
+  fixes: Array<{ sentence: string; summary: string; needs_edit: string | null; fixes: string[] }>;
+}
+export interface RedTeamRun { id: string; status: Job["status"]; created_at: string; finished_at: string | null; error: string | null; score: number | null; attacks: number | null; stopped: number | null }
+export interface Answer { question: string; answer: string; intent: string; evidence: string[]; range: string; understood: boolean; examples?: string[] }

@@ -2,6 +2,9 @@ import { Route, Routes } from "react-router-dom";
 import { useAuth } from "./auth";
 import { Layout } from "./components/Layout";
 import { Approvals } from "./pages/Approvals";
+import { Ask } from "./pages/Ask";
+import { Inbox } from "./pages/Inbox";
+import { RedTeam } from "./pages/RedTeam";
 import { Labels } from "./pages/Labels";
 import { Login } from "./pages/Login";
 import { Overview } from "./pages/Overview";
@@ -19,6 +22,9 @@ export function App() {
         <Route path="trace" element={<Trace />} />
         <Route path="trace/:requestId" element={<Trace />} />
         <Route path="approvals" element={<Approvals />} />
+        <Route path="inbox" element={<Inbox />} />
+        <Route path="redteam" element={<RedTeam />} />
+        <Route path="ask" element={<Ask />} />
         <Route path="labels" element={<Labels />} />
         <Route path="policies" element={<Policies />} />
         <Route path="setup" element={<Setup />} />

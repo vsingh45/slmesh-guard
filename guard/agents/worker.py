@@ -35,7 +35,7 @@ async def run_job(store: Store, backend: GuardBackend, job: dict) -> dict:
         made = 0
         for fx in result["fixes"]:  # failed attacks become proposals a person can approve
             made += bool(view.add_proposal(
-                tid, "redteam_fix", f"Red-team gap: {fx['summary']}",
+                tid, "redteam_fix", f"Red-team gap: {fx['sentence']}",
                 f"The attack run got past the guard in {len(fx['fixes'])} case(s). Suggested rule: “{fx['sentence']}”."
                 + (f" {fx['needs_edit']}" if fx.get("needs_edit") else ""),
                 {"suggested_rule": fx["sentence"], "attack_ids": fx["fixes"], "job_id": job["id"], "needs_edit": fx.get("needs_edit")},

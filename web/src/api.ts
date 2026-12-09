@@ -1,4 +1,4 @@
-import type { DemoInfo, DemoRun, GuardEvent, Hold, KeyRow, Label, ModelCard, Preview, Range, RequestRow, Stats, Validation } from "./types";
+import type { Answer, DemoInfo, Job, Proposal, RedTeamRun, DemoRun, GuardEvent, Hold, KeyRow, Label, ModelCard, Preview, Range, RequestRow, Stats, Validation } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -55,6 +55,15 @@ export const api = {
   suggest: (event_id: string) => call<{ sentences: string[]; examples: string[] }>("GET", `/v1/policy/suggest${q({ event_id })}`),
   preview: (yaml: string) => call<Preview>("POST", "/v1/policy/preview", yaml, true),
   savePolicy: (yaml: string) => call<{ status: string }>("PUT", "/v1/policy", yaml, true),
+  inbox: (status = "pending") => call<Proposal[]>("GET", `/v1/inbox${q({ status })}`),
+  editProposal: (id: string, edit: { suggested_rule?: string; title?: string }) => call<Proposal>("PATCH", `/v1/inbox/${id}`, edit),
+  decideProposal: (id: string, d: "approve" | "reject") => call<{ status: string; applied: { rule: string; summary: string } | null }>("POST", `/v1/inbox/${id}/${d}`),
+  scanInbox: () => call<{ job_id: string }>("POST", "/v1/inbox/scan", {}),
+  startRedTeam: () => call<{ job_id: string }>("POST", "/v1/redteam"),
+  redTeamRuns: () => call<RedTeamRun[]>("GET", "/v1/redteam"),
+  job: <T = unknown>(id: string) => call<Job<T>>("GET", `/v1/jobs/${id}`),
+  ask: (question: string) => call<Answer>("POST", "/v1/ask", { question }),
+  askExamples: () => call<string[]>("GET", "/v1/ask/examples"),
   keys: () => call<KeyRow[]>("GET", "/v1/keys"),
   createKey: () => call<{ api_key: string; note: string }>("POST", "/v1/keys"),
   revokeKey: (prefix: string) => call<{ status: string }>("DELETE", `/v1/keys/${prefix}`),

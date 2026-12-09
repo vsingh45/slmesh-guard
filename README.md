@@ -79,6 +79,9 @@ approves it (`POST /v1/holds/{id}/approve`), and the agent retries with
 | `GET /v1/labels`, `POST /v1/labels/{id}/approve` | A person reviews labels before training |
 | `GET /v1/holds`, `POST /v1/holds/{id}/approve` | Approval queue for held actions |
 | `GET` / `PUT /v1/policy` | Read or replace the workspace policy (YAML) |
+| `GET /v1/inbox`, `PATCH`/`POST /v1/inbox/{id}[/approve\|reject]`, `POST /v1/inbox/scan` | Ops agent proposals. Approve/edit/reject by a person; scan queues a job |
+| `POST /v1/redteam`, `GET /v1/redteam`, `GET /v1/jobs/{id}` | “Attack my agent” sandbox run and scorecard |
+| `POST /v1/ask` | Ask the guard: plain-English questions over your events |
 | `POST /admin/tenants`, `GET /v1/labels/export` | Admin token only |
 
 ## Safety choices, and where they come from
@@ -98,6 +101,13 @@ For development: `cd web && npm install && npm run dev` (http://localhost:5173, 
 `npm test` runs the component tests, `npm run build` type-checks and builds.
 `node_modules` is `node_modules.nosync` plus a symlink, so iCloud does not sync it.
 `scripts/e2e_demos.sh` runs the four demo scenarios against the running stack.
+
+## Agents (ops inbox, red team, ask)
+
+They run in a separate `worker` process (compose starts it) and only *propose*: a person approves anything that changes a
+policy. They cannot approve holds, review labels or export data, and the proxy never imports them (tests enforce this).
+`python -m guard.agents.worker` runs one by hand; `AGENTS_SCAN_INTERVAL_S` sets the inbox scan period (default 900).
+`scripts/e2e_agents.sh` exercises all three against a running stack.
 
 ## Plug in SLMesh core
 
