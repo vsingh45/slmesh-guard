@@ -27,4 +27,13 @@ echo "core down:"
 R=$(check "$KEY_open");   echo "open:   $R"; [ "$(echo "$R" | j "['action']")" = "log" ]   || fail "fail_mode open should log"
 R=$(check "$KEY_closed"); echo "closed: $R"; [ "$(echo "$R" | j "['action']")" = "block" ] || fail "fail_mode closed should block"
 curl -fsS "$GW/health" | grep -q ok || fail "gateway must stay healthy with core down"
+
+# Bring the core back and wait until the gateway can reach it, so whatever runs next sees a working stack.
+docker compose start slmesh-core >/dev/null
+for i in $(seq 1 60); do
+  [ "$(check "$KEY_closed" | j "['guard_available']")" = "True" ] && break
+  [ "$i" = 60 ] && fail "core did not come back"
+  sleep 1
+done
+echo "core back"
 echo "PASS"
