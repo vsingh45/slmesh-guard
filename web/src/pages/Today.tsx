@@ -1,5 +1,9 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { Agents } from "../components/Agents";
+import { AskBar } from "../components/AskBar";
+import { Decisions } from "../components/Decisions";
 import { Bars, Empty, ErrorNote } from "../components/Bits";
 import { ActionChip, CHECK_LABEL, STAGE_LABEL } from "../components/Chip";
 import { useLoad, when } from "../hooks";
@@ -7,8 +11,10 @@ import { useLoad, when } from "../hooks";
 const KIND: Record<string, string> = { false_alarm: "false-alarm suggestions", attack_pattern: "attack patterns", incident: "incident write-ups", redteam_fix: "red-team gaps" };
 
 export function Today() {
-  const t = useLoad(() => api.today(), [], 15000);
-  const events = useLoad(() => api.events(undefined, 50), [], 15000);
+  const [live, setLive] = useState(true);
+  const t = useLoad(() => api.today(), [], live ? 4000 : 0);
+  const events = useLoad(() => api.events(undefined, 50), [], live ? 4000 : 0);
+  const refresh = () => { t.reload(); events.reload(); };
   const d = t.data;
   const nd = d?.needs_decision;
   const total = nd ? nd.holds + nd.proposals + nd.labels : 0;
@@ -20,11 +26,15 @@ export function Today() {
   ];
   return (
     <div className="stack">
-      <div className="page-head"><h1>Today</h1><span className="muted small">What needs a person and what changed</span></div>
+      <div className="page-head">
+        <h1>Today</h1>
+        <button className={`small live${live ? " on" : ""}`} aria-pressed={live} onClick={() => setLive(!live)}><i aria-hidden="true" />{live ? "Live" : "Paused"}</button>
+      </div>
+      <AskBar />
       <ErrorNote error={t.error} />
       {d?.notes.map((n, i) => <p key={i} className={`notice ${n.level === "warn" ? "warn" : ""}`}>{n.text} <Link to={n.link}>Look</Link></p>)}
       <div className="tiles">
-        {tiles.map(([label, value, attention]) => <div key={label} className={`tile${attention ? " attention" : ""}`}><b>{value ?? "…"}</b><span>{label}</span></div>)}
+        {tiles.map(([label, value, attention]) => <div key={label} className={`tile${attention ? " attention" : ""}`}><b key={value} className="pop">{value ?? "…"}</b><span>{label}</span></div>)}
       </div>
       <div className="grid cols-2">
         <section className="card stack" aria-labelledby="nd-h">
@@ -37,18 +47,20 @@ export function Today() {
               {nd.labels > 0 && <li><span><b>{nd.labels}</b> label{nd.labels === 1 ? "" : "s"} to review</span> <Link to="/labels">Open Labeling</Link></li>}
             </ul>
           )}
+          <Decisions version={total} onDone={refresh} />
         </section>
         <section className="card stack" aria-labelledby="ch-h">
           <h2 id="ch-h">Threats caught (24 hours)</h2>
           <Bars label="Threats caught, by type" rows={caught} />
         </section>
       </div>
+      <Agents onDone={refresh} />
       <section className="card stack" aria-labelledby="ra-h">
         <div className="row between"><h2 id="ra-h">Recent activity</h2><Link to="/overview">Charts and live feed</Link></div>
         {!events.loading && !acted.length && <Empty>The guard hasn’t had to step in recently.</Empty>}
         <ul className="activity">
           {acted.map((e) => (
-            <li key={e.id}>
+            <li key={e.id} className="slide">
               <Link to={`/trace/${e.request_id}`}>
                 <ActionChip action={e.action} />
                 <b>{STAGE_LABEL[e.stage] ?? e.stage}</b>
