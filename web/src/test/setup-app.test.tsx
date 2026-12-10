@@ -67,7 +67,7 @@ describe("sign in", () => {
     await userEvent.type(screen.getByLabelText("Password"), "correct horse battery");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     const nav = await screen.findByRole("navigation", { name: "Main" });
-    for (const n of ["Today", "Charts", "Agent trace", "Approvals", "Ops inbox", "Attack my agent", "Ask the guard", "Agent runs", "Labeling", "Policies", "Setup", "Team", "Audit log", "Data & privacy"]) expect(within(nav).getByRole("link", { name: new RegExp(n.replace("&", "\\&")) })).toBeInTheDocument();
+    for (const n of ["Today", "Charts", "Agent trace", "Approvals", "Ops inbox", "Attack my agent", "Ask the guard", "Labeling", "Policies", "Setup", "Team", "Audit log", "Data & privacy"]) expect(within(nav).getByRole("link", { name: new RegExp(n.replace("&", "\\&")) })).toBeInTheDocument();
     expect(await within(nav).findByLabelText("1 pending")).toBeInTheDocument();
     expect(screen.getByText(/owner in Acme/)).toBeInTheDocument();
     const login = (globalThis.fetch as unknown as { mock: { calls: Array<[string, RequestInit]> } }).mock.calls.find((c) => c[0] === "/v1/auth/login")![1];

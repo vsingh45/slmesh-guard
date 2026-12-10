@@ -13,14 +13,13 @@ from typing import Any, Literal
 import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from . import demo as demo_mod
 from . import passwords, policy_tools
 from .adapters import anthropic_format, openai_format
 from .agents import ask as ask_agent
-from .agents import goal as agent_goal
 from .agents.view import AgentView
 from .auth import SESSION_COOKIE, RateLimiter, Tenant, bearer, load_tenant, require_admin, require_role
 from .config import Settings
@@ -102,18 +101,6 @@ class DataSettingsIn(BaseModel):
 class DeleteDataIn(BaseModel):
     confirm: str                      # must equal the workspace name
     everything: bool = False          # also keys, members, policy and the workspace itself
-
-
-class AgentSettingsIn(BaseModel):
-    enabled: bool | None = None
-    provider: Literal["openai", "anthropic"] | None = None
-    model: str | None = Field(default=None, max_length=80)
-    runs_per_day: int | None = Field(default=None, ge=1, le=500)
-    tokens_per_day: int | None = Field(default=None, ge=1000, le=5_000_000)
-
-
-class GoalIn(BaseModel):
-    goal: str = Field(min_length=3, max_length=600)
 
 
 class Question(BaseModel):
@@ -519,73 +506,11 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
         tenant_of(request, "viewer")
         return ask_agent.EXAMPLES
 
-    # ---- dashboard agent (Phase 5): goals, briefing, Today ---------------------------------
-    # A run is a job for the worker, started by a person, using the workspace's own stored provider key.
-    # The agent reads masked data and can only leave pending proposals; `inbox_decide` above is still the only way a rule applies.
-
-    def agent_state(t: Tenant) -> dict[str, Any]:
-        row = store.tenant(t.id)
-        keys = [k["provider"] for k in store.list_provider_keys(t.id)]
-        usage = store.agent_usage_today(t.id)
-        why = agent_goal.can_run(row, usage)
-        if why is None and not keys:
-            why = "store a provider key first (Setup → Provider keys)"
-        if why is None and not vault.configured:
-            why = "the server has no master key, so stored keys can't be opened"
-        return {"enabled": bool(row["agent_enabled"]), "provider": row["agent_provider"], "model": row["agent_model"],
-                "runs_per_day": row["agent_runs_per_day"], "tokens_per_day": row["agent_tokens_per_day"],
-                "used_today": usage, "stored_keys": keys, "can_run": why is None, "blocked_because": why,
-                "data_notice": "Runs send masked event excerpts, tool names and policy text to your own model provider, "
-                               "using your own key and quota. Raw chats are never stored, so never sent."}
-
-    @app.get("/v1/agent/settings")
-    async def agent_settings(request: Request):
-        return agent_state(tenant_of(request, "viewer"))
-
-    @app.put("/v1/agent/settings")
-    async def agent_settings_put(request: Request, body: AgentSettingsIn):
-        t = tenant_of(request, "owner")
-        changes = {k: v for k, v in {"agent_enabled": body.enabled, "agent_provider": body.provider, "agent_model": body.model or None,
-                                     "agent_runs_per_day": body.runs_per_day, "agent_tokens_per_day": body.tokens_per_day}.items()
-                   if v is not None or (k == "agent_model" and body.model == "")}
-        store.set_agent_settings(t.id, **changes)
-        audit(t, "agent.settings", None, **{k.removeprefix("agent_"): v for k, v in changes.items()})
-        return agent_state(t)
-
-    def start_run(t: Tenant, kind: str, goal_text: str) -> dict[str, Any]:
-        st = agent_state(t)
-        if not st["can_run"]:
-            raise HTTPException(409, f"can't run the agent: {st['blocked_because']}")
-        if any(r["status"] in ("queued", "running") for r in store.list_agent_runs(t.id, limit=5)):
-            raise HTTPException(409, "another agent run is still in progress")
-        rid = store.add_agent_run(t.id, kind, goal_text, t.actor)
-        store.add_job(t.id, "agent_goal", {"run_id": rid})
-        audit(t, f"agent.{kind}", rid, goal=goal_text[:120])
-        return {"run_id": rid, "status": "queued"}
-
-    @app.post("/v1/agent/runs")
-    async def agent_run_start(request: Request, body: GoalIn):
-        return start_run(tenant_of(request, "reviewer"), "goal", body.goal.strip())
-
-    @app.post("/v1/agent/briefing")
-    async def agent_briefing(request: Request):
-        return start_run(tenant_of(request, "reviewer"), "briefing", "Daily briefing")
-
-    @app.get("/v1/agent/runs")
-    async def agent_runs(request: Request, kind: str | None = None):
-        return store.list_agent_runs(tenant_of(request, "viewer").id, kind)
-
-    @app.get("/v1/agent/runs/{run_id}")
-    async def agent_run(request: Request, run_id: str):
-        r = store.get_agent_run(tenant_of(request, "viewer").id, run_id)
-        if not r:
-            raise HTTPException(404, "run not found")
-        return r
+    # ---- Today (home page) ---------------------------------------------------------------
 
     @app.get("/v1/today")
     async def today(request: Request):
-        """The home page: what needs a person, what changed, and the latest written briefing. All facts are computed here;
-        the agent's briefing (if any) only adds wording on top."""
+        """The home page: what needs a person and what changed, computed from stored events."""
         t = tenant_of(request, "viewer")
         day, week = store.stats(t.id, 24), store.stats(t.id, 24 * 8)
         acts = lambda s: sum(v for k, v in s["by_action"].items() if k != "allow")  # noqa: E731
@@ -594,18 +519,17 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
         labels = store.list_labels(t.id, "pending")
         notes: list[dict[str, Any]] = []
         if acts(day) >= 3 and acts(day) >= 2 * max(prior, 1):
-            notes.append({"level": "warn", "text": f"The guard acted on {acts(day)} checks in the last 24 hours, " + (f"against about {prior:.0f} a day before." if prior >= 1 else "after a quiet week before."), "link": "/"})
+            notes.append({"level": "warn", "text": f"The guard acted on {acts(day)} checks in the last 24 hours, " + (f"against about {prior:.0f} a day before." if prior >= 1 else "after a quiet week before."), "link": "/overview"})
         if day["unavailable"]:
-            notes.append({"level": "warn", "text": f"The guard model was unavailable for {day['unavailable']} checks in the last 24 hours.", "link": "/"})
+            notes.append({"level": "warn", "text": f"The guard model was unavailable for {day['unavailable']} checks in the last 24 hours.", "link": "/overview"})
         top = Counter((e["agent"] or "unnamed") for e in store.events_since(t.id, 24, 2000) if e["action"] != "allow").most_common(1)
         if top and top[0][1] >= 3:
             notes.append({"level": "info", "text": f"Most alerts came from {top[0][0]} ({top[0][1]}).", "link": "/trace"})
-        briefs = store.list_agent_runs(t.id, "briefing", 1)
         return {"checks_24h": day["checks"], "acted_24h": acts(day), "acted_per_day_before": round(prior, 1),
                 "by_action": day["by_action"], "by_check": day["by_check"],
                 "needs_decision": {"holds": len(holds), "proposals": len(props), "labels": len(labels),
                                    "proposal_kinds": dict(Counter(p["kind"] for p in props))},
-                "notes": notes, "briefing": briefs[0] if briefs else None, "agent": agent_state(t)}
+                "notes": notes}
 
     # ---- model provider keys (encrypted at rest) -----------------------------------------
 

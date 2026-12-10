@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { AskAgentButton } from "../agent";
 import { useAuth } from "../auth";
 import { ActionChip, CHECK_LABEL, NodeChip, STAGE_LABEL } from "../components/Chip";
 import { Bars, Empty, ErrorNote } from "../components/Bits";
@@ -90,7 +89,6 @@ function Detail({ ev, onChanged }: { ev: GuardEvent; onChanged: () => void }) {
         <button onClick={falseAlarm} disabled={!!ev.feedback || !!msg || !can("reviewer")}>{ev.feedback ? "Already labeled" : "Mark as false alarm"}</button>
         <Link className="btn" style={{ display: "inline-flex", alignItems: "center" }} to={`/policies?event=${ev.id}`}>Add policy rule</Link>
         <Link to={`/trace/${ev.request_id}`}>See the whole request</Link>
-        <AskAgentButton label="Explain with the agent" text={`Explain event ${ev.id}: why did the guard act, was it right, and should a rule change?`} />
       </div>
     </aside>
   );

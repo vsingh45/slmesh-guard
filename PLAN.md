@@ -128,7 +128,12 @@ What was built (differences from the first plan are marked *changed*):
 19. Load test (k6 or a pure-Python locust-free script, see Q5) against the mock: target gateway
     overhead <20 ms p95, measured as (gateway latency − direct upstream latency).
 
-### Phase 5: an agentic dashboard — DONE
+### Phase 5: an agentic dashboard — REMOVED (except the Today page)
+
+**Decision (2026-12-09, owner): no LLM in Guard. The point is security with small language models.**
+The goal box, written briefing, agent runs and helper buttons were built and then removed. The Today page stays,
+computed directly from events. Migration 0005 stays so existing databases still start; its table is unused.
+The text below is the original scope, kept for history.
 
 Today the dashboard shows data and Phase 3 agents fill an inbox. The change: the dashboard starts from **what needs a decision**, and you work by stating a goal.
 

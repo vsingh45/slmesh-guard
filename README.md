@@ -134,8 +134,6 @@ Postgres and Redis are started but not yet used by the gateway (PLAN.md, Phase 4
 | `GUARD_API_KEY_ROLE` | role of API keys: `agent` (default, proxy calls only) or `owner` (legacy) |
 | `GUARD_STREAM_MODE` | `live` (default) or `replay` |
 
-The dashboard agent (Setup → Dashboard agent, owner switch, off by default) uses the workspace's own stored provider key; set `GUARD_MASTER_KEY` on the gateway **and the worker**. Runs only read masked data and leave proposals; a person approves. See PLAN.md Phase 5.
-
 People sign in with email and password (`/v1/auth/login`); roles are owner, reviewer, viewer. Deployment: `docs/DEPLOY.md`. Load test: `python scripts/loadtest.py`.
 
 ## Tests
@@ -155,11 +153,3 @@ the SLMesh HTTP contract (masking before send, escalation budget, name masking).
 - Provider keys come from a header or an environment variable named per tenant; no key vault yet.
 - Only messages added since the last assistant turn are checked, so the full history is not re-scanned.
 - Dashboard sign-in is a workspace API key held in the browser tab's memory (reload signs out). Real login and roles come in Phase 4.
-
-
-## Local development with ClaudeBridge
-
-To run the dashboard agent without a paid API key, run [ClaudeBridge](../ClaudeBridge) on this machine, set
-`ANTHROPIC_BASE_URL=http://127.0.0.1:8800` for the gateway and worker (`http://host.docker.internal:8800` from Docker),
-and store a ClaudeBridge key (`cb_...`) as the workspace's Anthropic key. It uses your own Claude plan, so it is for
-your own testing only, never for customers.

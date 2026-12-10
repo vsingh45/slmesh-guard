@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { api } from "../api";
-import { AskAgentButton } from "../agent";
 import { useAuth } from "../auth";
 import { Empty, ErrorNote } from "../components/Bits";
 import { useLoad, when } from "../hooks";
 import type { Preview, Proposal } from "../types";
 
 const KIND: Record<Proposal["kind"], string> = {
-  false_alarm: "False alarms", attack_pattern: "New attack pattern", incident: "Incident write-up", redteam_fix: "Red-team gap", agent_rule: "Proposed by the agent",
+  false_alarm: "False alarms", attack_pattern: "New attack pattern", incident: "Incident write-up", redteam_fix: "Red-team gap",
 };
 
 function Card({ p, onDone }: { p: Proposal; onDone: () => void }) {
@@ -66,7 +65,6 @@ function Card({ p, onDone }: { p: Proposal; onDone: () => void }) {
           {hasRule && !can("owner") && <p className="muted small" style={{ margin: 0 }}>Only an owner can apply a rule; you can reject it.</p>}
           <button className="primary" onClick={approve} disabled={busy || (hasRule && !can("owner"))}>{hasRule ? "Approve and apply rule" : "Approve"}</button>
           <button className="danger" onClick={reject} disabled={busy}>Reject</button>
-          <AskAgentButton label="Check this with the agent" text={`Review the proposal "${p.title}": is it safe and does it help? Dry-run it if it has a rule.`} />
         </div>
       )}
     </article>

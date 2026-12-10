@@ -31,16 +31,12 @@ services:
   worker:
     build: .
     command: ["python", "-m", "guard.agents.worker"]
-    extra_hosts: ["host.docker.internal:host-gateway"]   # lets the e2e fake provider on the host be reached from Linux CI too
     environment:
       GUARD_DATABASE_URL: postgresql://guard:${POSTGRES_PASSWORD:-guard-dev-only}@postgres:5432/guard
       REDIS_URL: redis://redis:6379/0
       SLMESH_URL: ${SLMESH_URL:-http://slmesh-core:8000}
       SLMESH_SERVICE_TOKEN: ${SLMESH_SERVICE_TOKEN:-dev-service-token}
       AGENTS_SCAN_INTERVAL_S: ${AGENTS_SCAN_INTERVAL_S:-900}
-      GUARD_MASTER_KEY: ${GUARD_MASTER_KEY:-}      # the worker opens the workspace's stored provider key for dashboard-agent runs
-      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com}
-      ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-https://api.anthropic.com}
     depends_on:
       gateway: {condition: service_healthy}
 

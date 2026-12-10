@@ -315,50 +315,6 @@ class Store:
         self._exec("INSERT INTO escalations (tenant_id,day,count) VALUES (?,?,1) ON CONFLICT(tenant_id, day) DO UPDATE SET count=escalations.count+1",
                    (tenant_id, now()[:10]))
 
-    # ---- agent runs (Phase 5) ---------------------------------------------------------------
-
-    AGENT_FIELDS = ("agent_enabled", "agent_provider", "agent_model", "agent_runs_per_day", "agent_tokens_per_day")
-
-    def set_agent_settings(self, tenant_id: str, **kw: Any) -> None:
-        for k, v in kw.items():
-            if k in self.AGENT_FIELDS:
-                self._exec(f"UPDATE tenants SET {k}=? WHERE id=?", (int(v) if isinstance(v, bool) else v, tenant_id))
-
-    def add_agent_run(self, tenant_id: str, kind: str, goal: str, requested_by: str | None) -> str:
-        rid = new_id("run")
-        self._exec("INSERT INTO agent_runs (id,tenant_id,kind,goal,status,requested_by,created_at) VALUES (?,?,?,?,'queued',?,?)",
-                   (rid, tenant_id, kind, goal, requested_by, now()))
-        return rid
-
-    @staticmethod
-    def _run_out(r: dict[str, Any]) -> dict[str, Any]:
-        r.pop("seq", None)
-        for k in ("steps", "proposal_ids"):
-            r[k] = json.loads(r[k]) if r.get(k) else []
-        return r
-
-    def get_agent_run(self, tenant_id: str, run_id: str) -> dict[str, Any] | None:
-        r = self._one("SELECT * FROM agent_runs WHERE id=? AND tenant_id=?", (run_id, tenant_id))
-        return self._run_out(r) if r else None
-
-    def list_agent_runs(self, tenant_id: str, kind: str | None = None, limit: int = 30) -> list[dict[str, Any]]:
-        sql, args = "SELECT * FROM agent_runs WHERE tenant_id=?", [tenant_id]
-        if kind:
-            sql += " AND kind=?"
-            args.append(kind)
-        return [self._run_out(r) for r in self._all(sql + " ORDER BY seq DESC LIMIT ?", (*args, min(limit, 100)))]
-
-    def update_agent_run(self, run_id: str, **kw: Any) -> None:
-        cols = {"status", "provider", "model", "steps", "answer", "proposal_ids", "error", "tokens_in", "tokens_out", "finished_at"}
-        for k, v in kw.items():
-            if k in cols:
-                self._exec(f"UPDATE agent_runs SET {k}=? WHERE id=?", (json.dumps(v) if k in ("steps", "proposal_ids") else v, run_id))
-
-    def agent_usage_today(self, tenant_id: str) -> dict[str, int]:
-        row = self._one("SELECT COUNT(*) AS runs, COALESCE(SUM(tokens_in+tokens_out),0) AS tokens FROM agent_runs"
-                        " WHERE tenant_id=? AND created_at>=?", (tenant_id, now()[:10])) or {}
-        return {"runs": int(row.get("runs") or 0), "tokens": int(row.get("tokens") or 0)}
-
     # ---- agent inbox and background jobs (Phase 3) -------------------------------
 
     def tenant_ids(self) -> list[str]:
@@ -548,7 +504,7 @@ class Store:
 
     def data_counts(self, tenant_id: str) -> dict[str, int]:
         out = {}
-        for t in ("events", "holds", "labels", "proposals", "jobs", "agent_runs"):
+        for t in ("events", "holds", "labels", "proposals", "jobs"):
             out[t] = (self._one(f"SELECT COUNT(*) AS n FROM {t} WHERE tenant_id=?", (tenant_id,)) or {"n": 0})["n"]
         out["approved_labels"] = (self._one("SELECT COUNT(*) AS n FROM labels WHERE tenant_id=? AND status='approved'", (tenant_id,)) or {"n": 0})["n"]
         return out

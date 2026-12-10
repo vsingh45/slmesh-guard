@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { api } from "../api";
-import { AskAgentButton } from "../agent";
 import { useAuth } from "../auth";
 import { Empty, ErrorNote } from "../components/Bits";
 import { useCopy, useLoad, when } from "../hooks";
@@ -34,8 +33,7 @@ function HoldCard({ h, onDone }: { h: Hold; onDone: () => void }) {
       <pre aria-label="Arguments">{JSON.stringify(h.tool_args_masked, null, 2)}</pre>
       <ErrorNote error={err} />
       {!can("reviewer") ? <p className="notice">You have view-only access. A reviewer or owner has to decide this.</p> : done === "approved" ? <HeaderBox id={h.id} /> : done === "rejected" ? <p className="notice">Rejected. The agent’s call stays removed.</p> : (
-        <div className="row"><button className="primary" onClick={() => decide("approve")}>Approve</button><button className="danger" onClick={() => decide("reject")}>Reject</button>
-          <AskAgentButton label="Why was this held?" text={`Why was hold ${h.id} (${h.tool_name}) held, and is it risky to approve? Look at the request trace ${h.request_id}.`} /></div>
+        <div className="row"><button className="primary" onClick={() => decide("approve")}>Approve</button><button className="danger" onClick={() => decide("reject")}>Reject</button></div>
       )}
     </article>
   );

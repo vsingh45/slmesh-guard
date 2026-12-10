@@ -2,7 +2,7 @@
 
 Templated, not generated: a question is matched to one of a few intents and answered from stored
 events (masked excerpts only), with the event ids it used as evidence. Nothing is sent to a model
-provider. An LLM-backed version is a later opt-in (see PLAN.md Q4).
+provider, and Guard has no LLM-backed version: it stays on small models only.
 """
 from __future__ import annotations
 

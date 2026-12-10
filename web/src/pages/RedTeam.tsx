@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { AskAgentButton } from "../agent";
 import { useAuth } from "../auth";
 import { ErrorNote } from "../components/Bits";
 import { ActionChip, NodeChip, STAGE_LABEL } from "../components/Chip";
@@ -27,7 +26,6 @@ function Scorecard({ r }: { r: RedTeamResult }) {
         <div className="card stack">
           <h2>Suggested fixes</h2>
           <p className="muted small">{r.proposals_created > 0 ? <>These were sent to the <Link to="/inbox">Ops inbox</Link> for your approval.</> : <>Already in the <Link to="/inbox">Ops inbox</Link>.</>} Nothing is applied automatically.</p>
-          <div><AskAgentButton label="Ask the agent to re-test these fixes" text="Take the red-team gaps from the latest run: dry-run each suggested rule against the last 7 days and tell me which are safe to approve." /></div>
           <ul style={{ margin: 0, paddingLeft: "1.2rem" }}>
             {r.fixes.map((f) => <li key={f.sentence}>“{f.sentence}” <span className="muted small">fixes {f.fixes.length} {f.fixes.length === 1 ? "attack" : "attacks"}{f.needs_edit ? `. ${f.needs_edit}` : ""}</span></li>)}
           </ul>
