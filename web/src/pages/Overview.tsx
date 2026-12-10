@@ -17,7 +17,7 @@ function Totals({ range }: { range: Range }) {
     <section className="card" aria-labelledby={`t-${range}`}>
       <h2 id={`t-${range}`}>Last {range === "24h" ? "24 hours" : range === "7d" ? "7 days" : "30 days"}</h2>
       {s.error ? <ErrorNote error={s.error} /> : (
-        <dl style={{ margin: ".5rem 0 0" }}>
+        <dl className="stats" style={{ margin: ".75rem 0 0" }}>
           {([["Requests checked", d?.checks], ["Blocked", d?.by_action.block ?? 0], ["Redacted", d?.by_action.redact ?? 0], ["Guard p95", d ? `${d.latency_p95_ms} ms` : undefined]] as const).map(([k, v]) => (
             <div className="stat-row" key={k}><dt>{k}</dt><dd style={{ margin: 0 }}><b>{v ?? "…"}</b></dd></div>
           ))}
