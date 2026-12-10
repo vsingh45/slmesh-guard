@@ -208,6 +208,22 @@ def test_openai_adapter_formats_tools_and_parses_calls_and_usage():
     assert seen["body"]["messages"][-1]["role"] == "tool" and repr(llm) == "LLM(openai, gpt-4o-mini)"
 
 
+def test_claudebridge_key_asks_for_tool_calls_as_json_and_parses_them():
+    seen = {}
+
+    def handler(req):
+        seen.update(url=str(req.url), key=req.headers.get("x-api-key"), body=json.loads(req.content))
+        return httpx.Response(200, json={"json": {"text": "", "tool_calls": [{"name": "get_stats", "args": {"hours": 6}}]},
+                                         "usage": {"input_tokens": 5, "cache_read_input_tokens": 6, "output_tokens": 3}})
+    llm = LLM("anthropic", "cb_test", None, "http://bridge.test", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    t = run(llm.step("sys", [{"role": "user", "content": "hi"}, {"role": "assistant", "text": "", "tool_calls": [call("get_policy")]},
+                             {"role": "tool", "id": "c_get_policy", "name": "get_policy", "content": "{}"}], tools.SCHEMAS))
+    assert [(c["name"], c["args"]) for c in t.tool_calls] == [("get_stats", {"hours": 6})] and (t.tokens_in, t.tokens_out) == (11, 3)
+    assert seen["url"] == "http://bridge.test/v1/chat" and seen["key"] == "cb_test" and "tools" not in seen["body"]
+    assert [m["role"] for m in seen["body"]["messages"]] == ["user", "assistant", "user"]
+    assert "get_stats" in seen["body"]["system"] and seen["body"]["json_schema"]["required"] == ["text", "tool_calls"]
+
+
 def test_anthropic_adapter_formats_tools_and_parses_calls_and_usage():
     seen = {}
 

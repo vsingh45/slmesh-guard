@@ -155,3 +155,11 @@ the SLMesh HTTP contract (masking before send, escalation budget, name masking).
 - Provider keys come from a header or an environment variable named per tenant; no key vault yet.
 - Only messages added since the last assistant turn are checked, so the full history is not re-scanned.
 - Dashboard sign-in is a workspace API key held in the browser tab's memory (reload signs out). Real login and roles come in Phase 4.
+
+
+## Local development with ClaudeBridge
+
+To run the dashboard agent without a paid API key, run [ClaudeBridge](../ClaudeBridge) on this machine, set
+`ANTHROPIC_BASE_URL=http://127.0.0.1:8800` for the gateway and worker (`http://host.docker.internal:8800` from Docker),
+and store a ClaudeBridge key (`cb_...`) as the workspace's Anthropic key. It uses your own Claude plan, so it is for
+your own testing only, never for customers.
