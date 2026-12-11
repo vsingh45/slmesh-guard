@@ -12,7 +12,7 @@ the agent's tools:
 | `output` | The model's answer | mask secrets, block data leaving the company |
 
 This repo is the **wrapper**: gateway, policy engine, masking, accounts, event log, SDKs.
-The models live in **SLMesh core**, a separate service, reached over the HTTP contract in
+The models live in [**SLMesh core**](https://github.com/vsingh45/slmesh-core), a separate service, reached over the HTTP contract in
 [`CONTRACT.md`](CONTRACT.md). Until `SLMESH_URL` is set, the wrapper uses simple local
 pattern rules, so you can run and demo it today. Those rules are a stand-in, not a guard.
 

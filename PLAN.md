@@ -15,7 +15,7 @@ Branch: `wrapper-v0.2` (local only, never pushed). Core repo `All-Proj/slmesh` i
 
 ## 0.5 Core is plug and play (clarified 2026-12-09)
 
-This repo is its own product. The SLMesh core repo (github.com/vsingh45/slmesh) was shared for
+This repo is its own product. The SLMesh core repo (github.com/vsingh45/slmesh-core) was shared for
 information only: it is still being built, and I will not read from, import from or edit it.
 Guard talks to core through one URL (`SLMESH_URL`) and `CONTRACT.md`, nothing else. So:
 - Any service that meets the contract works: the mock, the real core, or another model service.
