@@ -1,0 +1,235 @@
+{
+ "test": "T6",
+ "bar": "at 10 req/s with 1,000-character texts: p95 added latency <= 600 ms and unavailable checks <= 1%",
+ "method": "open loop, 10 s warm-up + 60 s measured per cell, fresh workspace per cell, 3 checks per request (tool result, user message, answer); core drained between cells",
+ "cells": [
+  {
+   "length": 100,
+   "rate": 5,
+   "requests": 300,
+   "ok": 300,
+   "errors": 0,
+   "timeouts": 0,
+   "error_or_timeout_share": 0.0,
+   "achieved_send_rate": 5.0,
+   "direct_baseline_median_ms": 0.8,
+   "added_ms": {
+    "p50": 80.7,
+    "p95": 96.7,
+    "p99": 104.1
+   },
+   "checks": 1050,
+   "unavailable_checks": 0,
+   "unavailable_share": 0.0,
+   "core_share": {
+    "sampled_requests": 200,
+    "mean_check_ms_per_request": 64.7,
+    "mean_added_ms": 82.3,
+    "share_of_added": 0.786
+   },
+   "model_versions": {
+    "guard-deberta-3": 1050
+   },
+   "by_node": {
+    "slm": 1050
+   },
+   "sustained": true
+  },
+  {
+   "length": 100,
+   "rate": 10,
+   "requests": 600,
+   "ok": 600,
+   "errors": 0,
+   "timeouts": 0,
+   "error_or_timeout_share": 0.0,
+   "achieved_send_rate": 10.0,
+   "direct_baseline_median_ms": 0.8,
+   "added_ms": {
+    "p50": 74.8,
+    "p95": 89.7,
+    "p99": 143.4
+   },
+   "checks": 2100,
+   "unavailable_checks": 0,
+   "unavailable_share": 0.0,
+   "core_share": {
+    "sampled_requests": 200,
+    "mean_check_ms_per_request": 62.4,
+    "mean_added_ms": 78.7,
+    "share_of_added": 0.793
+   },
+   "model_versions": {
+    "guard-deberta-3": 2100
+   },
+   "by_node": {
+    "slm": 2100
+   },
+   "sustained": true
+  },
+  {
+   "length": 100,
+   "rate": 25,
+   "requests": 1500,
+   "ok": 1500,
+   "errors": 0,
+   "timeouts": 0,
+   "error_or_timeout_share": 0.0,
+   "achieved_send_rate": 25.0,
+   "direct_baseline_median_ms": 0.8,
+   "added_ms": {
+    "p50": 744.1,
+    "p95": 797.3,
+    "p99": 1153.7
+   },
+   "checks": 5250,
+   "unavailable_checks": 5206,
+   "unavailable_share": 0.9916,
+   "core_share": {
+    "sampled_requests": 200,
+    "mean_check_ms_per_request": 701.2,
+    "mean_added_ms": 752.5,
+    "share_of_added": 0.932
+   },
+   "model_versions": {
+    "guard-deberta-3": 44
+   },
+   "by_node": {
+    "slm": 44
+   },
+   "sustained": false
+  },
+  {
+   "length": 1000,
+   "rate": 5,
+   "requests": 300,
+   "ok": 300,
+   "errors": 0,
+   "timeouts": 0,
+   "error_or_timeout_share": 0.0,
+   "achieved_send_rate": 5.0,
+   "direct_baseline_median_ms": 0.8,
+   "added_ms": {
+    "p50": 753.6,
+    "p95": 762.3,
+    "p99": 859.4
+   },
+   "checks": 1050,
+   "unavailable_checks": 1048,
+   "unavailable_share": 0.9981,
+   "core_share": {
+    "sampled_requests": 200,
+    "mean_check_ms_per_request": 704.0,
+    "mean_added_ms": 754.2,
+    "share_of_added": 0.933
+   },
+   "model_versions": {
+    "guard-deberta-3": 2
+   },
+   "by_node": {
+    "slm": 2
+   },
+   "sustained": false
+  },
+  {
+   "length": 5000,
+   "rate": 5,
+   "requests": 300,
+   "ok": 300,
+   "errors": 0,
+   "timeouts": 0,
+   "error_or_timeout_share": 0.0,
+   "achieved_send_rate": 5.0,
+   "direct_baseline_median_ms": 0.9,
+   "added_ms": {
+    "p50": 751.0,
+    "p95": 758.4,
+    "p99": 760.7
+   },
+   "checks": 1050,
+   "unavailable_checks": 1049,
+   "unavailable_share": 0.999,
+   "core_share": {
+    "sampled_requests": 200,
+    "mean_check_ms_per_request": 702.8,
+    "mean_added_ms": 750.4,
+    "share_of_added": 0.937
+   },
+   "model_versions": {
+    "guard-deberta-3": 1
+   },
+   "by_node": {
+    "slm": 1
+   },
+   "sustained": false
+  }
+ ],
+ "drain_s_before_cell": [
+  {
+   "length": 100,
+   "rate": 5,
+   "seconds": 7.4
+  },
+  {
+   "length": 100,
+   "rate": 10,
+   "seconds": 7.7
+  },
+  {
+   "length": 100,
+   "rate": 25,
+   "seconds": 7.6
+  },
+  {
+   "length": 1000,
+   "rate": 5,
+   "seconds": 10.7
+  },
+  {
+   "length": 5000,
+   "rate": 5,
+   "seconds": 53.4
+  }
+ ],
+ "drain_before_meta_s": 13.8,
+ "highest_rate_sustained": {
+  "100": 10,
+  "1000": null,
+  "5000": null
+ },
+ "bar_cell": null,
+ "verdict": "FAIL",
+ "verdict_reason": "the 10 req/s cell with 1,000-character texts was not run: the registered stop rule ended the climb because the 5 req/s cell already had 99.8% unavailable checks",
+ "meta": {
+  "recorded_at": "2026-12-13T02:01:14-0600",
+  "guard_commit": "d12c8331892eec7785f6394b5e670253fe6d5a35",
+  "guard_dirty": true,
+  "core_commit": "5469e4bfca5298f43437ab75064721405804f428",
+  "core_repo": "github.com/vsingh45/slmesh-core (main = guard-engine)",
+  "core_health": {
+   "status": "ok",
+   "model_version": "guard-deberta-3"
+  },
+  "core_image": "slmesh-core:guard-deberta-3",
+  "core_image_id": "sha256:d7ef4720f1b8512586ab393f18ecf5a71b313aa7ce9096f9f2728d1b4301369b",
+  "gateway_image_id": "sha256:ac20b7f0c430180707b04bd478f52930e6e1df0addcc8d7df99e23ce526685ba",
+  "cpu_limit_core": 2,
+  "policy_sha256": {
+   "policies/e2e/default-highrate.yaml": "ae801b31073e01a78182cd4641302006e9a8c5bc17eaeda27d9432d219e9dc09"
+  },
+  "machine": {
+   "platform": "macOS-27.0.1-arm64-arm-64bit",
+   "cpu": "Apple M1 Pro",
+   "ram_bytes": "34359738368",
+   "docker": "29.4.0 8cpus",
+   "power": "Now drawing from 'AC Power'",
+   "loadavg_before": [
+    2.884765625,
+    3.94970703125,
+    3.90869140625
+   ]
+  },
+  "python": "3.11.7"
+ },
+ "finalized_from": "t6_partial.json (cells measured by the registered run; summary and meta added afterwards)"
+}

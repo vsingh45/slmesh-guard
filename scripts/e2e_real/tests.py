@@ -471,6 +471,7 @@ def drain(max_s: int = 1500) -> float:
 def t6() -> None:
     out = {"test": "T6", "bar": "at 10 req/s with 1,000-character texts: p95 added latency <= 600 ms and unavailable checks <= 1%",
            "method": "open loop, 10 s warm-up + 60 s measured per cell, fresh workspace per cell, 3 checks per request (tool result, user message, answer); core drained between cells", "cells": []}
+    out["meta"] = meta([P_DEFAULT])  # before any load: the core must answer this health call
     for length in (100, 1000, 5000):
         texts = make_texts(length)
         for rate in (5, 10, 25, 50, 100):
@@ -485,7 +486,6 @@ def t6() -> None:
     ref = next((c for c in out["cells"] if c["length"] == 1000 and c["rate"] == 10), None)
     out["bar_cell"] = ref
     out["verdict"] = "PASS" if ref and ref["added_ms"].get("p95", 1e9) <= 600 and ref["unavailable_share"] <= 0.01 else "FAIL"
-    out["meta"] = meta([P_DEFAULT])
     write_result("t6", out)
     print(out["verdict"], out["highest_rate_sustained"])
 
