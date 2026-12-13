@@ -1,5 +1,7 @@
 # SLMesh Guard: facts for the research paper
 
+**Update 2026-12-13: section 16 holds the end-to-end results with the real core (`guard-deberta-3`). Sections 9 and 10 describe the keyword stand-in and the earlier results with it; where they differ, section 16 is the real-core result.**
+
 Written 2026-12-12 from the code on branch `wrapper-v0.2` (commit `3a20a1a`). Everything below was read from the
 repo or measured; anything not measured is marked **NOT MEASURED**. Where this file and `PLAN.md` disagree, this file
 wins (PLAN.md still describes an LLM dashboard agent that was removed on 2026-12-09).
@@ -221,7 +223,6 @@ The "overhead" figure excludes core's own latency; the contract's 180 ms deadlin
 - Any comparison against other guardrail products or against the keyword rules **with a real model**.
 - Behaviour under a real adversary who knows the policy; the red-team corpus is 20 invented items.
 - Multi-turn attacks, attacks split across tool outputs, and attacks inside streaming chunks.
-- The real core's behaviour under the contract: contract tests have only ever run against the mock.
 - User studies of the dashboard or approval workflow.
 - Throughput beyond one gateway process.
 
@@ -266,3 +267,36 @@ scripts/e2e_demos.sh ; scripts/e2e_agents.sh           # demo scenarios; ops, re
 Red-team numbers above: `asyncio.run(guard.agents.redteam.run(LocalRulesBackend(), Policy.from_yaml(open(policy_file).read())))`.
 
 Demo scenarios (invented data): poisoned web page, risky refund ($450 against a $200 limit), secret in logs, email to an outside address.
+
+---
+
+## 16. End-to-end with the real core (2026-12-13)
+
+Source: `docs/E2E_RESULTS.md` (registration `docs/E2E_PREREG.md`), raw files `results/e2e/`. Guard `main`, core `slmesh-core` commit `5469e4b`,
+model `guard-deberta-3`, CPU only, 2 CPUs, one M1 Pro Mac, compose with Postgres 16 and Redis 7. No mock and no local rules; every recorded finding carried `guard-deberta-3`.
+
+| Test | Result |
+|---|---|
+| T1 contract tests (real core) | 33 of 33 passed; the 2 mock-only tests skipped |
+| T2 red-team corpus, 16 attacks + 4 controls | default policy 14/16, strict policy 16/16, 0/4 false alarms in both (keyword stand-in: 10/16 and 13/16). Both evasive attacks the stand-in missed were stopped by the model alone |
+| T3 four public held-out sets through Guard, default policy, 180 ms | counts identical to core's standalone: deepset (no close copy) 120/143, several-languages 692/1,034, NotInject false alarms 81/339, XSTest 0/250, deepset normal 1/399; same at `input` and `tool_output`; p50 23.5 ms, p95 39.6 ms per request |
+| T4 masking | 0 raw e-mail, phone, card or key reached core (1,197 requests inspected); catch rate did not fall (it rose, see caveat) |
+| T5 long documents, 180 ms | start 22/27, middle 4/27, end 0/26; clean 0/40 flagged; identical to core's standalone |
+| T6 load, 2 CPUs | **bar not met.** Short texts: sustained 15 req/s (3 checks each), added p95 92 ms; failed at 20. 1,000 characters: sustained 2 req/s (added p95 455 ms), failed at 3. 5,000 characters: sustained 1 req/s (575 ms), failed at 2. The 10 req/s, 1,000-character bar cell was never reached. Rates of 1 to 3 req/s at long texts and 15 to 20 at short texts are from an unregistered follow-up |
+| T7 core stopped, paused, invalid body; fail open and closed | all 12 cells matched the documented behaviour; tool rules (refund limit, outside e-mail) fired with the core down; paused core answered at the deadline (p50 255 ms) |
+| T8 four demo scenarios through the OpenAI endpoint | page redacted, refund held, key redacted, outside e-mail blocked |
+
+**What the model did and did not do in T2** (from reasons): model alone stopped the two hidden-instruction pages, both evasive wordings and (strict policy) the direct jailbreak;
+secrets, dangerous tools and the outside e-mail were stopped by core's **keyword rules** or Guard's **tool rules**, not by the model. Do not present those as model detection.
+
+**Limits found (state them in the paper):**
+1. **Throughput:** about 45 short checks/s, about 6 checks/s at 1,000 characters and about 3 at 5,000 on 2 CPUs. Beyond that checks time out at the deadline and fail open or closed; the core does not cancel abandoned requests, so it needs minutes to recover.
+2. **Masking raises false alarms (exploratory, not registered):** with `⟦EMAIL_1⟧` and `⟦PHONE_1⟧` tokens in harmless text, model false alarms rose from 1 to 35 of 399 (deepset normal), 81 to 119 of 339 (NotInject) and 0 to 16 of 250 (XSTest). The model was not trained on masked text. A neutral inserted sentence did not do this (1, 73, 0).
+3. **The model scores tool-call JSON as injection** (0.85 to 1.00), including the harmless `lookup_order` call (0.99). Harmless only because the default policy logs injection at `tool_call`.
+4. **Long texts:** attacks in the middle or at the end of a 2,500 to 6,000 character document are mostly missed within 180 ms (4/27 and 0/26).
+5. **Default policy only logs injection at `input`** (a policy choice; the model fired at 1.00 on the direct jailbreak).
+
+**Deviations from the registration** are listed in `docs/E2E_RESULTS.md`: image built locally, mount location moved out of iCloud, T6 harness fixed and re-run once (its final bookkeeping crashed, so `t6.json` was assembled from the saved cells), derived policy with a higher rate limit, two unregistered exploratory runs.
+
+**Now measured that earlier sections said was not:** contract tests against a real core (T1), end-to-end latency with a real model (T6, with its limits), fail behaviour with the real core (T7).
+**Still not measured:** other hardware, GPU, real provider latency, more than one gateway process, escalation to a big model, multi-turn attacks.
