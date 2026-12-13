@@ -1,0 +1,13 @@
+# A support team's agent: refunds need a person above $200, mail stays inside acme.com.
+fail_mode: open
+actions:
+  input: {prompt_injection: block}
+tools:
+  deny: [delete_files, drop_table, shell]
+  hold: [transfer_funds]
+  limits:
+    - {tool: refund_order, argument: amount, max: 200, action: hold}
+  external_email:
+    argument_names: [to, cc, bcc, recipient]
+    allowed_domains: [acme.com]
+    action: block

@@ -5,3 +5,4 @@ __pycache__/
 dist/
 node_modules/
 *.egg-info/
+results/e2e/_tap/

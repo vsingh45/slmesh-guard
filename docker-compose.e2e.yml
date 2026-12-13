@@ -1,0 +1,25 @@
+# E2E with the real core (see docs/E2E_PREREG.md). Use with:
+#   docker compose -p e2ereal -f docker-compose.yml -f docker-compose.real.yml -f docker-compose.e2e.yml up -d --wait
+services:
+  slmesh-core:
+    image: slmesh-core:guard-deberta-3
+    build: !reset null
+    pull_policy: never
+    cpus: 2
+    deploy: !reset null
+  gateway:
+    environment:
+      OPENAI_BASE_URL: http://fake-upstream:8200
+  fake-upstream:
+    build: .
+    command: ["python", "/e2e/fake_upstream.py"]
+    ports: ["8200:8200"]
+    volumes: ["./scripts/e2e_real:/e2e:ro"]
+  proxy:
+    build: .
+    command: ["python", "/e2e/proxy.py"]
+    ports: ["8100:8100"]
+    environment:
+      CORE_URL: http://slmesh-core:8000
+    volumes: ["./scripts/e2e_real:/e2e:ro", "./results/e2e/_tap:/tap"]
+    user: "0"
