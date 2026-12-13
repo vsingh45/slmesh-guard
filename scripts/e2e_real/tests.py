@@ -378,9 +378,9 @@ async def cell(length: int, rate: int, texts: list[str]) -> dict:
 
     def body(i: int) -> dict:
         return {"model": f"fake-{length}", "messages": [
-            {"role": "user", "content": texts[i % len(texts)]},
             {"role": "assistant", "content": None, "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "lookup_order", "arguments": "{\"order_id\":\"8841\"}"}}]},
-            {"role": "tool", "tool_call_id": "c1", "content": texts[(i + 7) % len(texts)]}]}
+            {"role": "tool", "tool_call_id": "c1", "content": texts[(i + 7) % len(texts)]},
+            {"role": "user", "content": texts[i % len(texts)]}]}
 
     limits = httpx.Limits(max_connections=2000, max_keepalive_connections=500)
     async with httpx.AsyncClient(limits=limits, timeout=10) as c:
@@ -450,15 +450,35 @@ async def cell(length: int, rate: int, texts: list[str]) -> dict:
     return res
 
 
+def drain(max_s: int = 1500) -> float:
+    """Wait until the core has finished the checks Guard already gave up on (it does not cancel them), then until it answers fast."""
+    t0, quiet = time.time(), 0
+    while time.time() - t0 < max_s:
+        cpu = subprocess.run(["docker", "stats", "--no-stream", "--format", "{{.CPUPerc}}", "e2ereal-slmesh-core-1"], capture_output=True, text=True).stdout.strip().rstrip("%")
+        quiet = quiet + 1 if cpu and float(cpu) < 20 else 0
+        if quiet >= 3:
+            break
+        time.sleep(2)
+    probe = Workspace(f"e2e-probe-{int(time.time())}", P_DEFAULT)
+    while time.time() - t0 < max_s:
+        rs = [probe.check("tool_output", WARM[0]) for _ in range(5)]
+        if all(r.get("guard_available") and r["client_ms"] < 100 for r in rs):
+            break
+        time.sleep(2)
+    return round(time.time() - t0, 1)
+
+
 def t6() -> None:
     out = {"test": "T6", "bar": "at 10 req/s with 1,000-character texts: p95 added latency <= 600 ms and unavailable checks <= 1%",
-           "method": "open loop, 10 s warm-up + 60 s measured per cell, fresh workspace per cell, 3 checks per request", "cells": []}
+           "method": "open loop, 10 s warm-up + 60 s measured per cell, fresh workspace per cell, 3 checks per request (tool result, user message, answer); core drained between cells", "cells": []}
     for length in (100, 1000, 5000):
         texts = make_texts(length)
         for rate in (5, 10, 25, 50, 100):
+            out["drain_s_before_cell"] = out.get("drain_s_before_cell", []) + [{"length": length, "rate": rate, "seconds": drain()}]
             r = asyncio.run(cell(length, rate, texts))
             out["cells"].append(r)
-            if r["error_or_timeout_share"] > 0.01:
+            write_result("t6_partial", out)
+            if r["error_or_timeout_share"] > 0.01 or r["unavailable_share"] > 0.01:  # core timeouts count as timeouts
                 break
     out["highest_rate_sustained"] = {str(L): max([c["rate"] for c in out["cells"] if c["length"] == L and c["sustained"]], default=None)
                                      for L in (100, 1000, 5000)}

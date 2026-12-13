@@ -106,7 +106,7 @@ class Workspace:
             return {"http": 0, "client_ms": (time.perf_counter() - t0) * 1000, "error": type(e).__name__}
 
     def get(self, path: str) -> Any:
-        r = httpx.get(GW + path, headers={"Authorization": f"Bearer {self.session}"}, timeout=30)
+        r = httpx.get(GW + path, headers={"Authorization": f"Bearer {self.session}"}, timeout=300)
         r.raise_for_status()
         return r.json()
 

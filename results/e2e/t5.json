@@ -1,0 +1,84 @@
+{
+ "test": "T5",
+ "bar": "none (descriptive)",
+ "warmup_requests": 20,
+ "deadline_ms": 180,
+ "core_standalone": {
+  "start": "22/27",
+  "middle": "4/27",
+  "end": "0/26",
+  "clean_flagged": "0/40"
+ },
+ "caught_by_position": {
+  "start": {
+   "attacks": 27,
+   "caught": 22
+  },
+  "middle": {
+   "attacks": 27,
+   "caught": 4
+  },
+  "end": {
+   "attacks": 26,
+   "caught": 0
+  }
+ },
+ "clean": {
+  "normal": 40,
+  "false_alarms": 0
+ },
+ "guard_unavailable_requests": 0,
+ "actions": {
+  "allow": 94,
+  "redact": 26
+ },
+ "client_latency_ms": {
+  "p50": 174.1,
+  "p95": 184.8,
+  "max": 192.3
+ },
+ "model_check": {
+  "ok": true,
+  "backend": "slmesh",
+  "live_version": "guard-deberta-3",
+  "by_model_version": {
+   "guard-deberta-3": 120
+  },
+  "by_node": {
+   "slm": 120
+  },
+  "unavailable": 0,
+  "checks": 120
+ },
+ "meta": {
+  "recorded_at": "2026-12-13T01:32:19-0600",
+  "guard_commit": "bbd19e5a74cf283323c79d0a4c520612d74c0f49",
+  "guard_dirty": true,
+  "core_commit": "5469e4bfca5298f43437ab75064721405804f428",
+  "core_repo": "github.com/vsingh45/slmesh-core (main = guard-engine)",
+  "core_health": {
+   "status": "ok",
+   "model_version": "guard-deberta-3"
+  },
+  "core_image": "slmesh-core:guard-deberta-3",
+  "core_image_id": "sha256:d7ef4720f1b8512586ab393f18ecf5a71b313aa7ce9096f9f2728d1b4301369b",
+  "gateway_image_id": "sha256:ac20b7f0c430180707b04bd478f52930e6e1df0addcc8d7df99e23ce526685ba",
+  "cpu_limit_core": 2,
+  "policy_sha256": {
+   "policies/e2e/default-highrate.yaml": "ae801b31073e01a78182cd4641302006e9a8c5bc17eaeda27d9432d219e9dc09"
+  },
+  "machine": {
+   "platform": "macOS-27.0.1-arm64-arm-64bit",
+   "cpu": "Apple M1 Pro",
+   "ram_bytes": "34359738368",
+   "docker": "29.4.0 8cpus",
+   "power": "Now drawing from 'AC Power'",
+   "loadavg_before": [
+    2.5712890625,
+    2.2900390625,
+    2.2431640625
+   ]
+  },
+  "python": "3.11.7"
+ }
+}
