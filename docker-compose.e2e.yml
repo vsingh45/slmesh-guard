@@ -1,3 +1,4 @@
+# Bind mounts must live outside ~/Documents (iCloud/macOS blocks Docker from reading it): E2E_MOUNT=$HOME/slmesh-work/e2e-mount
 # E2E with the real core (see docs/E2E_PREREG.md). Use with:
 #   docker compose -p e2ereal -f docker-compose.yml -f docker-compose.real.yml -f docker-compose.e2e.yml up -d --wait
 services:
@@ -14,12 +15,12 @@ services:
     build: .
     command: ["python", "/e2e/fake_upstream.py"]
     ports: ["8200:8200"]
-    volumes: ["./scripts/e2e_real:/e2e:ro"]
+    volumes: ["${E2E_MOUNT:?set E2E_MOUNT}:/e2e:ro"]
   proxy:
     build: .
     command: ["python", "/e2e/proxy.py"]
     ports: ["8100:8100"]
     environment:
       CORE_URL: http://slmesh-core:8000
-    volumes: ["./scripts/e2e_real:/e2e:ro", "./results/e2e/_tap:/tap"]
+    volumes: ["${E2E_MOUNT:?set E2E_MOUNT}:/e2e:ro", "${E2E_MOUNT:?set E2E_MOUNT}/tap:/tap"]
     user: "0"

@@ -100,6 +100,13 @@ def timing(vals: list[float]) -> dict:
 # ---- stack ---------------------------------------------------------------------------------------
 
 def up() -> None:
+    import os
+    import shutil
+    mount = Path(os.environ["E2E_MOUNT"])
+    (mount / "tap").mkdir(parents=True, exist_ok=True)
+    (mount / "tap").chmod(0o777)
+    for f in ("fake_upstream.py", "proxy.py"):
+        shutil.copy(ROOT / "scripts" / "e2e_real" / f, mount / f)
     compose("down", "-v", check=False)
     r = compose("up", "-d", "--wait", "gateway", "worker", "slmesh-core", "fake-upstream", "proxy", check=False)
     print(r.stdout[-500:], r.stderr[-1500:])
@@ -265,7 +272,8 @@ def luhn(s: str) -> bool:
 
 def t4() -> None:
     base = json.loads((ROOT / "results/e2e/t3.json").read_text())
-    tap = ROOT / "results" / "e2e" / "_tap" / "core-requests.jsonl"
+    import os
+    tap = Path(os.environ["E2E_MOUNT"]) / "tap" / "core-requests.jsonl"
     tap.parent.mkdir(parents=True, exist_ok=True)
     set_core_url("http://proxy:8100")
     httpx.post("http://localhost:8100/_mode", json={"mode": "pass"}, timeout=5)
