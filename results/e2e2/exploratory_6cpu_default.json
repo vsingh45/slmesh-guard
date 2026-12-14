@@ -1,0 +1,134 @@
+{
+ "test": "exploratory (not registered)",
+ "setup": "core 6 CPUs, default threads (2) and slots (3)",
+ "cells": [
+  {
+   "length": 100,
+   "rate": 25,
+   "requests": 1500,
+   "ok": 1500,
+   "errors": 0,
+   "timeouts": 0,
+   "error_or_timeout_share": 0.0,
+   "achieved_send_rate": 25.0,
+   "direct_baseline_median_ms": 0.9,
+   "added_ms": {
+    "p50": 88.1,
+    "p95": 109.8,
+    "p99": 120.2
+   },
+   "checks": 5250,
+   "unavailable_checks": 0,
+   "unavailable_share": 0.0,
+   "core_share": {
+    "sampled_requests": 200,
+    "mean_check_ms_per_request": 71.2,
+    "mean_added_ms": 89.8,
+    "share_of_added": 0.793
+   },
+   "model_versions": {
+    "guard-deberta-3": 5250
+   },
+   "by_node": {
+    "slm": 5250
+   },
+   "sustained": true
+  },
+  {
+   "length": 1000,
+   "rate": 5,
+   "requests": 300,
+   "ok": 300,
+   "errors": 0,
+   "timeouts": 0,
+   "error_or_timeout_share": 0.0,
+   "achieved_send_rate": 5.0,
+   "direct_baseline_median_ms": 0.8,
+   "added_ms": {
+    "p50": 591.2,
+    "p95": 655.1,
+    "p99": 667.3
+   },
+   "checks": 1050,
+   "unavailable_checks": 189,
+   "unavailable_share": 0.18,
+   "core_share": {
+    "sampled_requests": 200,
+    "mean_check_ms_per_request": 490.2,
+    "mean_added_ms": 510.0,
+    "share_of_added": 0.961
+   },
+   "model_versions": {
+    "guard-deberta-3": 861
+   },
+   "by_node": {
+    "slm": 861
+   },
+   "sustained": false
+  },
+  {
+   "length": 1000,
+   "rate": 10,
+   "requests": 600,
+   "ok": 600,
+   "errors": 0,
+   "timeouts": 0,
+   "error_or_timeout_share": 0.0,
+   "achieved_send_rate": 10.0,
+   "direct_baseline_median_ms": 0.8,
+   "added_ms": {
+    "p50": 225.7,
+    "p95": 656.9,
+    "p99": 680.8
+   },
+   "checks": 2100,
+   "unavailable_checks": 1240,
+   "unavailable_share": 0.5905,
+   "core_share": {
+    "sampled_requests": 200,
+    "mean_check_ms_per_request": 275.1,
+    "mean_added_ms": 295.1,
+    "share_of_added": 0.932
+   },
+   "model_versions": {
+    "guard-deberta-3": 860
+   },
+   "by_node": {
+    "slm": 860
+   },
+   "sustained": false
+  },
+  {
+   "length": 5000,
+   "rate": 5,
+   "requests": 300,
+   "ok": 300,
+   "errors": 0,
+   "timeouts": 0,
+   "error_or_timeout_share": 0.0,
+   "achieved_send_rate": 5.0,
+   "direct_baseline_median_ms": 0.9,
+   "added_ms": {
+    "p50": 459.6,
+    "p95": 699.8,
+    "p99": 725.4
+   },
+   "checks": 1050,
+   "unavailable_checks": 782,
+   "unavailable_share": 0.7448,
+   "core_share": {
+    "sampled_requests": 200,
+    "mean_check_ms_per_request": 379.6,
+    "mean_added_ms": 399.1,
+    "share_of_added": 0.951
+   },
+   "model_versions": {
+    "guard-deberta-3": 268
+   },
+   "by_node": {
+    "slm": 268
+   },
+   "sustained": false
+  }
+ ]
+}

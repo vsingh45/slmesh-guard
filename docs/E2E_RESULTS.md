@@ -1,7 +1,7 @@
 # E2E results: SLMesh Guard with the real SLMesh core
 
 Run 2026-12-13 against the registration in `docs/E2E_PREREG.md` (commit `73469e3`). Raw results: `results/e2e/t1.json` … `t8.json`,
-`exploratory.json`. Every result file records the commits, image ID, `model_version` and policy hashes.
+`exploratory.json`. **Round 2, after fixes to core and Guard, is in `E2E_RESULTS_2.md`.** Every result file records the commits, image ID, `model_version` and policy hashes.
 
 **Set-up as run:** Guard `main` (harness commits on top of `73469e3`), core `github.com/vsingh45/slmesh-core` commit `5469e4b`
 (`main` = `guard-engine`), image `slmesh-core:guard-deberta-3` built locally from that commit and the model files that match core's

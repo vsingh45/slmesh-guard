@@ -300,3 +300,15 @@ secrets, dangerous tools and the outside e-mail were stopped by core's **keyword
 
 **Now measured that earlier sections said was not:** contract tests against a real core (T1), end-to-end latency with a real model (T6, with its limits), fail behaviour with the real core (T7).
 **Still not measured:** other hardware, GPU, real provider latency, more than one gateway process, escalation to a big model, multi-turn attacks.
+
+## 17. Round 2: after the capacity fixes (2026-12-14)
+
+Source: `docs/E2E_RESULTS_2.md`, registration `docs/E2E_PREREG_2.md`, raw files `results/e2e2/`. Same model, data, thresholds and policies.
+- **Fixes:** core refuses (503) checks it cannot start before their deadline instead of queueing them (`slmesh-core` commit `4834322`);
+  Guard recovers when its connection pool to core jams after a burst (a bug found in this round: it silently disabled checking under fail-open).
+- **Detection unchanged:** T1 to T5, T7 and T8 match round 1.
+- **Load bar still not met** (10 req/s, 1,000 characters). On 2 CPUs unavailable checks fell from 99.8% to 51.8% at 5 req/s, and from
+  99.2% to 26.6% at 25 req/s with short texts; the highest sustained short-text rate stayed 10 req/s. With 6 CPUs and one thread per
+  check (registered T6c) short texts sustained 50 req/s but long texts got worse (74.5% at 1,000 characters).
+- **Do not claim** that Guard meets 10 req/s at 1,000 characters on this hardware. Section 16's "core does not cancel abandoned
+  requests, minutes to recover" no longer applies to the fixed version.

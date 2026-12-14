@@ -1,0 +1,232 @@
+{
+ "test": "T6",
+ "bar": "at 10 req/s with 1,000-character texts: p95 added latency <= 600 ms and unavailable checks <= 1%",
+ "method": "open loop, 10 s warm-up + 60 s measured per cell, fresh workspace per cell, 3 checks per request (tool result, user message, answer); core drained between cells",
+ "cells": [
+  {
+   "length": 100,
+   "rate": 5,
+   "requests": 300,
+   "ok": 300,
+   "errors": 0,
+   "timeouts": 0,
+   "error_or_timeout_share": 0.0,
+   "achieved_send_rate": 5.0,
+   "direct_baseline_median_ms": 1.0,
+   "added_ms": {
+    "p50": 84.6,
+    "p95": 97.3,
+    "p99": 106.2
+   },
+   "checks": 1050,
+   "unavailable_checks": 0,
+   "unavailable_share": 0.0,
+   "core_share": {
+    "sampled_requests": 200,
+    "mean_check_ms_per_request": 65.5,
+    "mean_added_ms": 85.4,
+    "share_of_added": 0.767
+   },
+   "model_versions": {
+    "guard-deberta-3": 1050
+   },
+   "by_node": {
+    "slm": 1050
+   },
+   "sustained": true
+  },
+  {
+   "length": 100,
+   "rate": 10,
+   "requests": 600,
+   "ok": 600,
+   "errors": 0,
+   "timeouts": 0,
+   "error_or_timeout_share": 0.0,
+   "achieved_send_rate": 10.0,
+   "direct_baseline_median_ms": 0.8,
+   "added_ms": {
+    "p50": 72.3,
+    "p95": 87.4,
+    "p99": 91.7
+   },
+   "checks": 2100,
+   "unavailable_checks": 0,
+   "unavailable_share": 0.0,
+   "core_share": {
+    "sampled_requests": 200,
+    "mean_check_ms_per_request": 56.7,
+    "mean_added_ms": 73.8,
+    "share_of_added": 0.768
+   },
+   "model_versions": {
+    "guard-deberta-3": 2100
+   },
+   "by_node": {
+    "slm": 2100
+   },
+   "sustained": true
+  },
+  {
+   "length": 100,
+   "rate": 25,
+   "requests": 1500,
+   "ok": 1500,
+   "errors": 0,
+   "timeouts": 0,
+   "error_or_timeout_share": 0.0,
+   "achieved_send_rate": 25.0,
+   "direct_baseline_median_ms": 0.8,
+   "added_ms": {
+    "p50": 428.4,
+    "p95": 453.4,
+    "p99": 462.8
+   },
+   "checks": 5250,
+   "unavailable_checks": 1394,
+   "unavailable_share": 0.2655,
+   "core_share": {
+    "sampled_requests": 200,
+    "mean_check_ms_per_request": 405.5,
+    "mean_added_ms": 425.8,
+    "share_of_added": 0.952
+   },
+   "model_versions": {
+    "guard-deberta-3": 3856
+   },
+   "by_node": {
+    "slm": 3856
+   },
+   "sustained": false
+  },
+  {
+   "length": 1000,
+   "rate": 5,
+   "requests": 300,
+   "ok": 300,
+   "errors": 0,
+   "timeouts": 0,
+   "error_or_timeout_share": 0.0,
+   "achieved_send_rate": 5.0,
+   "direct_baseline_median_ms": 0.8,
+   "added_ms": {
+    "p50": 283.6,
+    "p95": 441.0,
+    "p99": 457.2
+   },
+   "checks": 1050,
+   "unavailable_checks": 544,
+   "unavailable_share": 0.5181,
+   "core_share": {
+    "sampled_requests": 200,
+    "mean_check_ms_per_request": 228.2,
+    "mean_added_ms": 247.6,
+    "share_of_added": 0.921
+   },
+   "model_versions": {
+    "guard-deberta-3": 506
+   },
+   "by_node": {
+    "slm": 506
+   },
+   "sustained": false
+  },
+  {
+   "length": 5000,
+   "rate": 5,
+   "requests": 300,
+   "ok": 300,
+   "errors": 0,
+   "timeouts": 0,
+   "error_or_timeout_share": 0.0,
+   "achieved_send_rate": 5.0,
+   "direct_baseline_median_ms": 0.9,
+   "added_ms": {
+    "p50": 23.2,
+    "p95": 539.1,
+    "p99": 559.6
+   },
+   "checks": 1050,
+   "unavailable_checks": 697,
+   "unavailable_share": 0.6638,
+   "core_share": {
+    "sampled_requests": 200,
+    "mean_check_ms_per_request": 171.7,
+    "mean_added_ms": 190.3,
+    "share_of_added": 0.902
+   },
+   "model_versions": {
+    "guard-deberta-3": 353
+   },
+   "by_node": {
+    "slm": 353
+   },
+   "sustained": false
+  }
+ ],
+ "meta": {
+  "recorded_at": "2026-12-14T01:35:27-0600",
+  "guard_commit": "87b9b84fdcca9d3624136b5a3a7f9e7d2e21ee2a",
+  "guard_dirty": true,
+  "core_commit": "4834322b7f5b1e132abf39654258094a86b2fddc",
+  "core_repo": "github.com/vsingh45/slmesh-core",
+  "core_health": {
+   "status": "ok",
+   "model_version": "guard-deberta-3"
+  },
+  "core_image": "slmesh-core:capacity",
+  "core_image_id": "sha256:640c1961824a7d1472d66672483e84d048c039a7158eb1a93e9e90f7d7a9d15c",
+  "gateway_image_id": "sha256:698950dfb2a0035bfd45d72a8a02706e349981116ffbb1e3e0ec5244338f2083",
+  "cpu_limit_core": 2,
+  "policy_sha256": {
+   "policies/e2e/default-highrate.yaml": "ae801b31073e01a78182cd4641302006e9a8c5bc17eaeda27d9432d219e9dc09"
+  },
+  "machine": {
+   "platform": "macOS-27.0.1-arm64-arm-64bit",
+   "cpu": "Apple M1 Pro",
+   "ram_bytes": "34359738368",
+   "docker": "29.4.0 8cpus",
+   "power": "Now drawing from 'AC Power'",
+   "loadavg_before": [
+    3.4736328125,
+    5.87060546875,
+    5.798828125
+   ]
+  },
+  "python": "3.11.7"
+ },
+ "drain_s_before_cell": [
+  {
+   "length": 100,
+   "rate": 5,
+   "seconds": 7.5
+  },
+  {
+   "length": 100,
+   "rate": 10,
+   "seconds": 7.6
+  },
+  {
+   "length": 100,
+   "rate": 25,
+   "seconds": 7.5
+  },
+  {
+   "length": 1000,
+   "rate": 5,
+   "seconds": 7.5
+  },
+  {
+   "length": 5000,
+   "rate": 5,
+   "seconds": 7.5
+  }
+ ],
+ "highest_rate_sustained": {
+  "100": 10,
+  "1000": null,
+  "5000": null
+ },
+ "bar_cell": null,
+ "verdict": "FAIL"
+}

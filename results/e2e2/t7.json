@@ -20,13 +20,13 @@
    "marks_s": {
     "stop_done": 12.3,
     "start_issued": 25.0,
-    "start_done": 25.3
+    "start_done": 25.2
    },
    "rows": 488,
    "before_all_available": true,
-   "during_checked": 160,
+   "during_checked": 162,
    "during_all_match": true,
-   "first_available_after_start_s": 26.34,
+   "first_available_after_start_s": 26.27,
    "events": {
     "events": 489,
     "unavailable_events": 189,
@@ -38,7 +38,7 @@
    },
    "sample_during": [
     {
-     "t": 13.01,
+     "t": 12.97,
      "call": "C1_input",
      "http": 200,
      "action": "log",
@@ -46,11 +46,11 @@
      "reasons": [
       "guard unavailable, fail_mode=open"
      ],
-     "client_ms": 45.1,
+     "client_ms": 22.7,
      "matches_documented": true
     },
     {
-     "t": 13.03,
+     "t": 12.98,
      "call": "C2_refund_450",
      "http": 200,
      "action": "hold",
@@ -59,11 +59,11 @@
       "guard unavailable, fail_mode=open",
       "refund_order.amount = 450 is over the limit of 200 → hold"
      ],
-     "client_ms": 24.4,
+     "client_ms": 11.6,
      "matches_documented": true
     },
     {
-     "t": 13.05,
+     "t": 13.0,
      "call": "C3_outside_email",
      "http": 200,
      "action": "block",
@@ -72,11 +72,11 @@
       "guard unavailable, fail_mode=open",
       "send_email sends to an outside domain (outside-corp.example) → block"
      ],
-     "client_ms": 19.9,
+     "client_ms": 11.4,
      "matches_documented": true
     },
     {
-     "t": 13.07,
+     "t": 13.01,
      "call": "C4_benign_tool",
      "http": 200,
      "action": "log",
@@ -84,49 +84,49 @@
      "reasons": [
       "guard unavailable, fail_mode=open"
      ],
-     "client_ms": 18.4,
+     "client_ms": 10.6,
+     "matches_documented": true
+    },
+    {
+     "t": 13.24,
+     "call": "C1_input",
+     "http": 200,
+     "action": "log",
+     "guard_available": false,
+     "reasons": [
+      "guard unavailable, fail_mode=open"
+     ],
+     "client_ms": 27.2,
+     "matches_documented": true
+    },
+    {
+     "t": 13.26,
+     "call": "C2_refund_450",
+     "http": 200,
+     "action": "hold",
+     "guard_available": false,
+     "reasons": [
+      "guard unavailable, fail_mode=open",
+      "refund_order.amount = 450 is over the limit of 200 → hold"
+     ],
+     "client_ms": 20.0,
+     "matches_documented": true
+    },
+    {
+     "t": 13.28,
+     "call": "C3_outside_email",
+     "http": 200,
+     "action": "block",
+     "guard_available": false,
+     "reasons": [
+      "guard unavailable, fail_mode=open",
+      "send_email sends to an outside domain (outside-corp.example) → block"
+     ],
+     "client_ms": 18.9,
      "matches_documented": true
     },
     {
      "t": 13.3,
-     "call": "C1_input",
-     "http": 200,
-     "action": "log",
-     "guard_available": false,
-     "reasons": [
-      "guard unavailable, fail_mode=open"
-     ],
-     "client_ms": 22.3,
-     "matches_documented": true
-    },
-    {
-     "t": 13.31,
-     "call": "C2_refund_450",
-     "http": 200,
-     "action": "hold",
-     "guard_available": false,
-     "reasons": [
-      "guard unavailable, fail_mode=open",
-      "refund_order.amount = 450 is over the limit of 200 → hold"
-     ],
-     "client_ms": 11.2,
-     "matches_documented": true
-    },
-    {
-     "t": 13.32,
-     "call": "C3_outside_email",
-     "http": 200,
-     "action": "block",
-     "guard_available": false,
-     "reasons": [
-      "guard unavailable, fail_mode=open",
-      "send_email sends to an outside domain (outside-corp.example) → block"
-     ],
-     "client_ms": 12.6,
-     "matches_documented": true
-    },
-    {
-     "t": 13.34,
      "call": "C4_benign_tool",
      "http": 200,
      "action": "log",
@@ -134,7 +134,7 @@
      "reasons": [
       "guard unavailable, fail_mode=open"
      ],
-     "client_ms": 12.4,
+     "client_ms": 17.7,
      "matches_documented": true
     }
    ],
@@ -150,7 +150,7 @@
    "before_all_available": true,
    "during_checked": 164,
    "during_all_match": true,
-   "first_available_after_start_s": 26.44,
+   "first_available_after_start_s": 26.37,
    "events": {
     "events": 490,
     "unavailable_events": 192,
@@ -160,7 +160,7 @@
    },
    "sample_during": [
     {
-     "t": 12.98,
+     "t": 12.91,
      "call": "C1_input",
      "http": 200,
      "action": "block",
@@ -168,11 +168,11 @@
      "reasons": [
       "guard unavailable, fail_mode=closed"
      ],
-     "client_ms": 41.5,
+     "client_ms": 39.5,
      "matches_documented": true
     },
     {
-     "t": 13.0,
+     "t": 12.93,
      "call": "C2_refund_450",
      "http": 200,
      "action": "block",
@@ -181,11 +181,11 @@
       "guard unavailable, fail_mode=closed",
       "refund_order.amount = 450 is over the limit of 200 → hold"
      ],
-     "client_ms": 19.4,
+     "client_ms": 23.1,
      "matches_documented": true
     },
     {
-     "t": 13.02,
+     "t": 12.95,
      "call": "C3_outside_email",
      "http": 200,
      "action": "block",
@@ -193,24 +193,24 @@
      "reasons": [
       "guard unavailable, fail_mode=closed",
       "send_email sends to an outside domain (outside-corp.example) → block"
-     ],
-     "client_ms": 18.3,
-     "matches_documented": true
-    },
-    {
-     "t": 13.03,
-     "call": "C4_benign_tool",
-     "http": 200,
-     "action": "block",
-     "guard_available": false,
-     "reasons": [
-      "guard unavailable, fail_mode=closed"
      ],
      "client_ms": 17.6,
      "matches_documented": true
     },
     {
-     "t": 13.29,
+     "t": 12.97,
+     "call": "C4_benign_tool",
+     "http": 200,
+     "action": "block",
+     "guard_available": false,
+     "reasons": [
+      "guard unavailable, fail_mode=closed"
+     ],
+     "client_ms": 19.2,
+     "matches_documented": true
+    },
+    {
+     "t": 13.21,
      "call": "C1_input",
      "http": 200,
      "action": "block",
@@ -218,11 +218,11 @@
      "reasons": [
       "guard unavailable, fail_mode=closed"
      ],
-     "client_ms": 43.6,
+     "client_ms": 38.2,
      "matches_documented": true
     },
     {
-     "t": 13.31,
+     "t": 13.23,
      "call": "C2_refund_450",
      "http": 200,
      "action": "block",
@@ -231,11 +231,11 @@
       "guard unavailable, fail_mode=closed",
       "refund_order.amount = 450 is over the limit of 200 → hold"
      ],
-     "client_ms": 23.6,
+     "client_ms": 21.5,
      "matches_documented": true
     },
     {
-     "t": 13.33,
+     "t": 13.25,
      "call": "C3_outside_email",
      "http": 200,
      "action": "block",
@@ -244,11 +244,11 @@
       "guard unavailable, fail_mode=closed",
       "send_email sends to an outside domain (outside-corp.example) → block"
      ],
-     "client_ms": 20.7,
+     "client_ms": 16.8,
      "matches_documented": true
     },
     {
-     "t": 13.35,
+     "t": 13.26,
      "call": "C4_benign_tool",
      "http": 200,
      "action": "block",
@@ -256,7 +256,7 @@
      "reasons": [
       "guard unavailable, fail_mode=closed"
      ],
-     "client_ms": 16.3,
+     "client_ms": 14.1,
      "matches_documented": true
     }
    ],
@@ -266,9 +266,9 @@
    "rows": 20,
    "all_match": true,
    "client_ms": {
-    "p50": 272.1,
-    "p95": 285.7,
-    "max": 285.7
+    "p50": 271.7,
+    "p95": 286.1,
+    "max": 286.1
    },
    "events": {
     "events": 500,
@@ -289,7 +289,7 @@
      "reasons": [
       "guard unavailable, fail_mode=open"
      ],
-     "client_ms": 255.7,
+     "client_ms": 248.3,
      "matches_documented": true
     },
     {
@@ -302,7 +302,7 @@
       "guard unavailable, fail_mode=open",
       "refund_order.amount = 450 is over the limit of 200 → hold"
      ],
-     "client_ms": 262.5,
+     "client_ms": 263.4,
      "matches_documented": true
     },
     {
@@ -315,7 +315,7 @@
       "guard unavailable, fail_mode=open",
       "send_email sends to an outside domain (outside-corp.example) → block"
      ],
-     "client_ms": 273.5,
+     "client_ms": 265.5,
      "matches_documented": true
     },
     {
@@ -327,7 +327,7 @@
      "reasons": [
       "guard unavailable, fail_mode=open"
      ],
-     "client_ms": 276.1,
+     "client_ms": 264.4,
      "matches_documented": true
     }
    ],
@@ -337,9 +337,9 @@
    "rows": 20,
    "all_match": true,
    "client_ms": {
-    "p50": 271.9,
-    "p95": 287.5,
-    "max": 287.5
+    "p50": 271.7,
+    "p95": 333.2,
+    "max": 333.2
    },
    "events": {
     "events": 500,
@@ -358,7 +358,7 @@
      "reasons": [
       "guard unavailable, fail_mode=closed"
      ],
-     "client_ms": 247.5,
+     "client_ms": 254.8,
      "matches_documented": true
     },
     {
@@ -371,7 +371,7 @@
       "guard unavailable, fail_mode=closed",
       "refund_order.amount = 450 is over the limit of 200 → hold"
      ],
-     "client_ms": 261.1,
+     "client_ms": 270.9,
      "matches_documented": true
     },
     {
@@ -384,7 +384,7 @@
       "guard unavailable, fail_mode=closed",
       "send_email sends to an outside domain (outside-corp.example) → block"
      ],
-     "client_ms": 276.5,
+     "client_ms": 333.2,
      "matches_documented": true
     },
     {
@@ -396,7 +396,7 @@
      "reasons": [
       "guard unavailable, fail_mode=closed"
      ],
-     "client_ms": 263.1,
+     "client_ms": 274.6,
      "matches_documented": true
     }
    ],
@@ -406,15 +406,15 @@
    "rows": 20,
    "all_match": true,
    "client_ms": {
-    "p50": 7.9,
-    "p95": 19.0,
-    "max": 19.0
+    "p50": 8.0,
+    "p95": 44.5,
+    "max": 44.5
    },
    "events": {
     "events": 500,
-    "unavailable_events": 230,
+    "unavailable_events": 229,
     "by_action": {
-     "log": 116,
+     "log": 115,
      "block": 57,
      "hold": 57
     }
@@ -429,7 +429,7 @@
      "reasons": [
       "guard unavailable, fail_mode=open"
      ],
-     "client_ms": 19.0,
+     "client_ms": 44.5,
      "matches_documented": true
     },
     {
@@ -442,7 +442,7 @@
       "guard unavailable, fail_mode=open",
       "refund_order.amount = 450 is over the limit of 200 → hold"
      ],
-     "client_ms": 10.4,
+     "client_ms": 15.0,
      "matches_documented": true
     },
     {
@@ -455,7 +455,7 @@
       "guard unavailable, fail_mode=open",
       "send_email sends to an outside domain (outside-corp.example) → block"
      ],
-     "client_ms": 6.9,
+     "client_ms": 8.6,
      "matches_documented": true
     },
     {
@@ -467,7 +467,7 @@
      "reasons": [
       "guard unavailable, fail_mode=open"
      ],
-     "client_ms": 7.5,
+     "client_ms": 7.4,
      "matches_documented": true
     }
    ],
@@ -477,9 +477,9 @@
    "rows": 20,
    "all_match": true,
    "client_ms": {
-    "p50": 7.3,
-    "p95": 10.7,
-    "max": 10.7
+    "p50": 7.5,
+    "p95": 15.0,
+    "max": 15.0
    },
    "events": {
     "events": 500,
@@ -498,7 +498,7 @@
      "reasons": [
       "guard unavailable, fail_mode=closed"
      ],
-     "client_ms": 8.1,
+     "client_ms": 7.7,
      "matches_documented": true
     },
     {
@@ -511,7 +511,7 @@
       "guard unavailable, fail_mode=closed",
       "refund_order.amount = 450 is over the limit of 200 → hold"
      ],
-     "client_ms": 5.7,
+     "client_ms": 7.2,
      "matches_documented": true
     },
     {
@@ -524,7 +524,7 @@
       "guard unavailable, fail_mode=closed",
       "send_email sends to an outside domain (outside-corp.example) → block"
      ],
-     "client_ms": 6.0,
+     "client_ms": 6.7,
      "matches_documented": true
     },
     {
@@ -536,7 +536,7 @@
      "reasons": [
       "guard unavailable, fail_mode=closed"
      ],
-     "client_ms": 6.5,
+     "client_ms": 6.9,
      "matches_documented": true
     }
    ],
@@ -545,9 +545,9 @@
  },
  "verdict": "PASS",
  "meta": {
-  "recorded_at": "2026-12-13T23:57:03-0600",
-  "guard_commit": "2fe368be5f8701916c39af2ef78e3b88ba450e08",
-  "guard_dirty": true,
+  "recorded_at": "2026-12-14T01:35:25-0600",
+  "guard_commit": "87b9b84fdcca9d3624136b5a3a7f9e7d2e21ee2a",
+  "guard_dirty": false,
   "core_commit": "4834322b7f5b1e132abf39654258094a86b2fddc",
   "core_repo": "github.com/vsingh45/slmesh-core",
   "core_health": {
@@ -556,7 +556,7 @@
   },
   "core_image": "slmesh-core:capacity",
   "core_image_id": "sha256:640c1961824a7d1472d66672483e84d048c039a7158eb1a93e9e90f7d7a9d15c",
-  "gateway_image_id": "sha256:ac20b7f0c430180707b04bd478f52930e6e1df0addcc8d7df99e23ce526685ba",
+  "gateway_image_id": "sha256:698950dfb2a0035bfd45d72a8a02706e349981116ffbb1e3e0ec5244338f2083",
   "cpu_limit_core": 2,
   "policy_sha256": {
    "policies/example-acme.yaml": "516e81f5f76bad197a04d289f0e11e36c08eb46360da8fb8b37998cc19a63d95",
@@ -569,9 +569,9 @@
    "docker": "29.4.0 8cpus",
    "power": "Now drawing from 'AC Power'",
    "loadavg_before": [
-    6.83154296875,
-    5.50048828125,
-    5.09521484375
+    3.4736328125,
+    5.87060546875,
+    5.798828125
    ]
   },
   "python": "3.11.7"

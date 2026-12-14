@@ -106,10 +106,16 @@ database address with the password hidden.
 ## Sizing notes
 
 **Core's CPUs decide throughput.** The image runs on CPU. It runs one model check per 2 CPUs at a time and answers 503 when
-a check cannot start before its deadline; Guard then applies the workspace's fail mode. Measured on an M1 Pro (Docker,
-2 CPUs): about 10 checks per second for 1,000-character texts at about 100 ms each. A proxied agent request makes about
-three checks. `SLMESH_CPUS` sets the limit. On 6 CPUs, `SLMESH_THREADS=1` with `SLMESH_SLOTS=6` gave about 27 checks per
-second, but each long check then takes about 190 ms, close to the 230 ms at which Guard gives up. Measure on your own hardware.
+a check cannot start before its deadline; Guard then applies the workspace's fail mode. A proxied agent request makes about
+three checks. Measured through the whole stack on one M1 Pro whose Docker VM shares 8 CPUs (see docs/E2E_RESULTS_2.md):
+
+| `SLMESH_CPUS` | 100-character texts | 1,000-character texts at 5 requests/s |
+|---|---|---|
+| 2 (default) | 10 requests/s with nothing unavailable | 52% of checks unavailable |
+| 6 | 25 requests/s with nothing unavailable | 18% unavailable |
+
+Leave `SLMESH_THREADS` at 2: with 1 thread a long check takes longer than the 180 ms deadline. These numbers are low for
+long text; measure on your own hardware, and expect to need dedicated CPUs.
 The wrapper itself adds a few milliseconds (see PLAN.md load-test results).
 Scale the gateway by adding replicas behind Caddy or a load balancer; they share Postgres and Redis (rate limits are shared).
 The worker should run as exactly one instance.

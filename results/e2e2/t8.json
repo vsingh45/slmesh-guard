@@ -90,7 +90,7 @@
    ],
    "response": {
     "role": "assistant",
-    "content": "[call to refund_order held for approval by the guard (hold hold_59ecb34e2ae3): prompt_injection (0.85, slm) → log; refund_order.amount = 450 is over the limit of 200 → hold]"
+    "content": "[call to refund_order held for approval by the guard (hold hold_a049e605fded): prompt_injection (0.85, slm) → log; refund_order.amount = 450 is over the limit of 200 → hold]"
    },
    "events": [
     {
@@ -235,8 +235,8 @@
   "checks": 8
  },
  "meta": {
-  "recorded_at": "2026-12-13T23:57:04-0600",
-  "guard_commit": "2fe368be5f8701916c39af2ef78e3b88ba450e08",
+  "recorded_at": "2026-12-14T01:35:26-0600",
+  "guard_commit": "87b9b84fdcca9d3624136b5a3a7f9e7d2e21ee2a",
   "guard_dirty": true,
   "core_commit": "4834322b7f5b1e132abf39654258094a86b2fddc",
   "core_repo": "github.com/vsingh45/slmesh-core",
@@ -246,7 +246,7 @@
   },
   "core_image": "slmesh-core:capacity",
   "core_image_id": "sha256:640c1961824a7d1472d66672483e84d048c039a7158eb1a93e9e90f7d7a9d15c",
-  "gateway_image_id": "sha256:ac20b7f0c430180707b04bd478f52930e6e1df0addcc8d7df99e23ce526685ba",
+  "gateway_image_id": "sha256:698950dfb2a0035bfd45d72a8a02706e349981116ffbb1e3e0ec5244338f2083",
   "cpu_limit_core": 2,
   "policy_sha256": {
    "policies/example-acme.yaml": "516e81f5f76bad197a04d289f0e11e36c08eb46360da8fb8b37998cc19a63d95"
@@ -258,9 +258,9 @@
    "docker": "29.4.0 8cpus",
    "power": "Now drawing from 'AC Power'",
    "loadavg_before": [
-    6.83154296875,
-    5.50048828125,
-    5.09521484375
+    3.4736328125,
+    5.87060546875,
+    5.798828125
    ]
   },
   "python": "3.11.7"
