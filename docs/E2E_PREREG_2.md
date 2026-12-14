@@ -19,3 +19,11 @@ So I **expect the T6 bar (30 checks per second) to fail again on this Mac**, at 
 3. **T6c (new, descriptive for hardware):** the same with `E2E_CORE_CPUS=6`, `SLMESH_THREADS=1`, `SLMESH_SLOTS=6`. The bar is reported against it too,
    labelled as a different set-up from round 1.
 T7's "pause" and "stop" expectations are unchanged. A 503 from core counts as unavailable, as the contract says.
+
+## Deviation 1 (logged 2026-12-14, before the re-runs)
+T6c found a Guard bug: after the 100 req/s cell, the gateway's connection pool to core stayed jammed (`PoolTimeout`, no open
+connections) and every later check was "unavailable" although core was healthy. The 1,000- and 5,000-character cells of that run
+measure the bug, not capacity. It is kept as `results/e2e2/t6c_run1_jammed.json`.
+Fix: `guard/slmesh_client.py` replaces the pool when no connection is free and core has not answered for 2 s, and logs why
+checks fail (at most one line per 5 s, never request text). Guard's code changed, so T6b, T6c, T7 and T8 are re-run **once**, with
+nothing else changed. The earlier T6b, T7 and T8 files are kept with a `_run1` suffix.

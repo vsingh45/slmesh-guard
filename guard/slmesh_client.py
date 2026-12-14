@@ -5,13 +5,18 @@ stand-in, not a guard: keyword and pattern rules only. Set SLMESH_URL to use the
 """
 from __future__ import annotations
 
+import asyncio
+import logging
 import re
 import time
+from collections.abc import Callable
 from typing import Protocol
 
 import httpx
 
 from .models import CheckRequest, CheckResult, Finding, Span, Stage
+
+log = logging.getLogger("guard.core")
 
 
 class GuardUnavailable(Exception):
@@ -23,21 +28,55 @@ class GuardBackend(Protocol):
 
 
 class SLMeshHTTPClient:
-    def __init__(self, base_url: str, token: str | None = None, client: httpx.AsyncClient | None = None):
+    STUCK_AFTER_S = 2.0  # no answer from core for this long, and no free connection: the pool is jammed
+
+    def __init__(self, base_url: str, token: str | None = None, client: httpx.AsyncClient | None = None,
+                 new_client: Callable[[], httpx.AsyncClient] = httpx.AsyncClient):
         self.base_url = base_url.rstrip("/")
         self.token = token
-        self._client = client or httpx.AsyncClient()
+        self._new_client = new_client
+        self._client = client or new_client()
+        self._answered_at = time.monotonic()
+        self._logged_at, self._unlogged = 0.0, 0
+        self._closing: set[asyncio.Task] = set()
+
+    def _failed(self, why: str) -> None:
+        """At most one line every 5 s: under overload every check fails. The reason only, never request text."""
+        now = time.monotonic()
+        if now - self._logged_at < 5:
+            self._unlogged += 1
+            return
+        log.warning("core check failed: %s (%d more since the last line)", why, self._unlogged)
+        self._logged_at, self._unlogged = now, 0
+
+    def _replace_if_stuck(self, client: httpx.AsyncClient) -> None:
+        """After a burst of timeouts httpcore's pool can stay full while holding no connection, and never recovers. Without
+        this, every later check is "unavailable" until the gateway restarts, which under fail-open means nothing is checked."""
+        now = time.monotonic()
+        if client is not self._client or now - self._answered_at < self.STUCK_AFTER_S:
+            return
+        log.warning("replacing the connection pool to core: no free connection and no answer for %.0f s", now - self._answered_at)
+        self._client, self._answered_at = self._new_client(), now
+        task = asyncio.get_running_loop().create_task(client.aclose())
+        self._closing.add(task)
+        task.add_done_callback(self._closing.discard)
 
     async def check(self, req: CheckRequest) -> CheckResult:
         headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
         timeout = (req.deadline_ms + 50) / 1000
+        client = self._client
         try:
-            r = await self._client.post(
+            r = await client.post(
                 f"{self.base_url}/v1/guard/check", json=req.model_dump(mode="json"), headers=headers, timeout=timeout
             )
         except (httpx.TimeoutException, httpx.TransportError) as e:
+            self._failed(type(e).__name__)
+            if isinstance(e, httpx.PoolTimeout):
+                self._replace_if_stuck(client)
             raise GuardUnavailable(str(e)) from e
+        self._answered_at = time.monotonic()
         if r.status_code != 200:
+            self._failed(f"HTTP {r.status_code}")
             raise GuardUnavailable(f"SLMesh answered {r.status_code}")
         try:
             return CheckResult.model_validate(r.json())

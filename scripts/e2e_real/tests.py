@@ -109,7 +109,7 @@ def up() -> None:
     for f in ("fake_upstream.py", "proxy.py"):
         shutil.copy(ROOT / "scripts" / "e2e_real" / f, mount / f)
     compose("down", "-v", check=False)
-    r = compose("up", "-d", "--wait", "gateway", "worker", "slmesh-core", "fake-upstream", "proxy", check=False)
+    r = compose("up", "-d", "--build", "--wait", "gateway", "worker", "slmesh-core", "fake-upstream", "proxy", check=False)
     print(r.stdout[-500:], r.stderr[-1500:])
     if r.returncode:
         raise SystemExit("stack did not start")

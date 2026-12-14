@@ -1,0 +1,298 @@
+{
+ "test": "T6",
+ "bar": "at 10 req/s with 1,000-character texts: p95 added latency <= 600 ms and unavailable checks <= 1%",
+ "method": "open loop, 10 s warm-up + 60 s measured per cell, fresh workspace per cell, 3 checks per request (tool result, user message, answer); core drained between cells",
+ "cells": [
+  {
+   "length": 100,
+   "rate": 5,
+   "requests": 300,
+   "ok": 300,
+   "errors": 0,
+   "timeouts": 0,
+   "error_or_timeout_share": 0.0,
+   "achieved_send_rate": 5.0,
+   "direct_baseline_median_ms": 0.7,
+   "added_ms": {
+    "p50": 116.4,
+    "p95": 145.4,
+    "p99": 152.4
+   },
+   "checks": 1050,
+   "unavailable_checks": 0,
+   "unavailable_share": 0.0,
+   "core_share": {
+    "sampled_requests": 200,
+    "mean_check_ms_per_request": 100.6,
+    "mean_added_ms": 119.6,
+    "share_of_added": 0.841
+   },
+   "model_versions": {
+    "guard-deberta-3": 1050
+   },
+   "by_node": {
+    "slm": 1050
+   },
+   "sustained": true
+  },
+  {
+   "length": 100,
+   "rate": 10,
+   "requests": 600,
+   "ok": 600,
+   "errors": 0,
+   "timeouts": 0,
+   "error_or_timeout_share": 0.0,
+   "achieved_send_rate": 10.0,
+   "direct_baseline_median_ms": 0.8,
+   "added_ms": {
+    "p50": 110.9,
+    "p95": 142.1,
+    "p99": 149.4
+   },
+   "checks": 2100,
+   "unavailable_checks": 0,
+   "unavailable_share": 0.0,
+   "core_share": {
+    "sampled_requests": 200,
+    "mean_check_ms_per_request": 95.6,
+    "mean_added_ms": 113.6,
+    "share_of_added": 0.841
+   },
+   "model_versions": {
+    "guard-deberta-3": 2100
+   },
+   "by_node": {
+    "slm": 2100
+   },
+   "sustained": true
+  },
+  {
+   "length": 100,
+   "rate": 25,
+   "requests": 1500,
+   "ok": 1500,
+   "errors": 0,
+   "timeouts": 0,
+   "error_or_timeout_share": 0.0,
+   "achieved_send_rate": 25.0,
+   "direct_baseline_median_ms": 0.8,
+   "added_ms": {
+    "p50": 114.8,
+    "p95": 143.1,
+    "p99": 150.7
+   },
+   "checks": 5250,
+   "unavailable_checks": 0,
+   "unavailable_share": 0.0,
+   "core_share": {
+    "sampled_requests": 200,
+    "mean_check_ms_per_request": 98.2,
+    "mean_added_ms": 117.2,
+    "share_of_added": 0.837
+   },
+   "model_versions": {
+    "guard-deberta-3": 5250
+   },
+   "by_node": {
+    "slm": 5250
+   },
+   "sustained": true
+  },
+  {
+   "length": 100,
+   "rate": 50,
+   "requests": 3000,
+   "ok": 3000,
+   "errors": 0,
+   "timeouts": 0,
+   "error_or_timeout_share": 0.0,
+   "achieved_send_rate": 50.0,
+   "direct_baseline_median_ms": 0.8,
+   "added_ms": {
+    "p50": 198.7,
+    "p95": 355.7,
+    "p99": 413.9
+   },
+   "checks": 10500,
+   "unavailable_checks": 15,
+   "unavailable_share": 0.0014,
+   "core_share": {
+    "sampled_requests": 200,
+    "mean_check_ms_per_request": 161.1,
+    "mean_added_ms": 220.9,
+    "share_of_added": 0.729
+   },
+   "model_versions": {
+    "guard-deberta-3": 10485
+   },
+   "by_node": {
+    "slm": 10485
+   },
+   "sustained": true
+  },
+  {
+   "length": 100,
+   "rate": 100,
+   "requests": 6000,
+   "ok": 2062,
+   "errors": 0,
+   "timeouts": 3938,
+   "error_or_timeout_share": 0.6563,
+   "achieved_send_rate": 100.0,
+   "direct_baseline_median_ms": 0.8,
+   "added_ms": {
+    "p50": 6278.3,
+    "p95": 13420.8,
+    "p99": 18441.2
+   },
+   "checks": 16695,
+   "unavailable_checks": 15653,
+   "unavailable_share": 0.9376,
+   "core_share": {
+    "sampled_requests": 200,
+    "mean_check_ms_per_request": 865.9,
+    "mean_added_ms": 7255.3,
+    "share_of_added": 0.119
+   },
+   "model_versions": {
+    "guard-deberta-3": 1042
+   },
+   "by_node": {
+    "slm": 1042
+   },
+   "sustained": false
+  },
+  {
+   "length": 1000,
+   "rate": 5,
+   "requests": 300,
+   "ok": 300,
+   "errors": 0,
+   "timeouts": 0,
+   "error_or_timeout_share": 0.0,
+   "achieved_send_rate": 5.0,
+   "direct_baseline_median_ms": 0.8,
+   "added_ms": {
+    "p50": 768.6,
+    "p95": 786.5,
+    "p99": 799.3
+   },
+   "checks": 1050,
+   "unavailable_checks": 1050,
+   "unavailable_share": 1.0,
+   "core_share": {
+    "sampled_requests": 200,
+    "mean_check_ms_per_request": 711.6,
+    "mean_added_ms": 767.6,
+    "share_of_added": 0.927
+   },
+   "model_versions": {},
+   "by_node": {},
+   "sustained": false
+  },
+  {
+   "length": 5000,
+   "rate": 5,
+   "requests": 300,
+   "ok": 300,
+   "errors": 0,
+   "timeouts": 0,
+   "error_or_timeout_share": 0.0,
+   "achieved_send_rate": 5.0,
+   "direct_baseline_median_ms": 0.9,
+   "added_ms": {
+    "p50": 774.4,
+    "p95": 795.5,
+    "p99": 813.9
+   },
+   "checks": 1050,
+   "unavailable_checks": 1050,
+   "unavailable_share": 1.0,
+   "core_share": {
+    "sampled_requests": 200,
+    "mean_check_ms_per_request": 715.9,
+    "mean_added_ms": 775.6,
+    "share_of_added": 0.923
+   },
+   "model_versions": {},
+   "by_node": {},
+   "sustained": false
+  }
+ ],
+ "meta": {
+  "recorded_at": "2026-12-14T00:04:24-0600",
+  "guard_commit": "2fe368be5f8701916c39af2ef78e3b88ba450e08",
+  "guard_dirty": true,
+  "core_commit": "4834322b7f5b1e132abf39654258094a86b2fddc",
+  "core_repo": "github.com/vsingh45/slmesh-core",
+  "core_health": {
+   "status": "ok",
+   "model_version": "guard-deberta-3"
+  },
+  "core_image": "slmesh-core:capacity",
+  "core_image_id": "sha256:640c1961824a7d1472d66672483e84d048c039a7158eb1a93e9e90f7d7a9d15c",
+  "gateway_image_id": "sha256:ac20b7f0c430180707b04bd478f52930e6e1df0addcc8d7df99e23ce526685ba",
+  "cpu_limit_core": 6,
+  "policy_sha256": {
+   "policies/e2e/default-highrate.yaml": "ae801b31073e01a78182cd4641302006e9a8c5bc17eaeda27d9432d219e9dc09"
+  },
+  "machine": {
+   "platform": "macOS-27.0.1-arm64-arm-64bit",
+   "cpu": "Apple M1 Pro",
+   "ram_bytes": "34359738368",
+   "docker": "29.4.0 8cpus",
+   "power": "Now drawing from 'AC Power'",
+   "loadavg_before": [
+    3.33935546875,
+    4.03759765625,
+    4.4833984375
+   ]
+  },
+  "python": "3.11.7"
+ },
+ "drain_s_before_cell": [
+  {
+   "length": 100,
+   "rate": 5,
+   "seconds": 7.5
+  },
+  {
+   "length": 100,
+   "rate": 10,
+   "seconds": 7.5
+  },
+  {
+   "length": 100,
+   "rate": 25,
+   "seconds": 7.6
+  },
+  {
+   "length": 100,
+   "rate": 50,
+   "seconds": 7.6
+  },
+  {
+   "length": 100,
+   "rate": 100,
+   "seconds": 7.5
+  },
+  {
+   "length": 1000,
+   "rate": 5,
+   "seconds": 1502.3
+  },
+  {
+   "length": 5000,
+   "rate": 5,
+   "seconds": 1502.9
+  }
+ ],
+ "highest_rate_sustained": {
+  "100": 50,
+  "1000": null,
+  "5000": null
+ },
+ "bar_cell": null,
+ "verdict": "FAIL"
+}
