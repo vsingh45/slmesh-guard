@@ -15,14 +15,15 @@ from typing import Any
 import httpx
 
 ROOT = Path(__file__).resolve().parents[2]
-RESULTS = ROOT / "results" / "e2e"
+RESULTS = ROOT / "results" / os.environ.get("E2E_RESULTS", "e2e")  # later rounds set E2E_RESULTS so earlier ones are kept
 GW = os.environ.get("E2E_GW", "http://localhost:8080")
 CORE = os.environ.get("E2E_CORE", "http://localhost:8000")
 ADMIN = os.environ["GUARD_ADMIN_TOKEN"] if "GUARD_ADMIN_TOKEN" in os.environ else ""
 SERVICE_TOKEN = os.environ.get("SLMESH_SERVICE_TOKEN", "")
 DATA = Path(os.environ.get("E2E_DATA", "/private/tmp/claude-501/s/106771402098/scratchpad/e2e-data"))
 CORE_REPO = Path.home() / "slmesh-work" / "main-copy"
-CORE_IMAGE = "slmesh-core:guard-deberta-3"
+CORE_IMAGE = os.environ.get("E2E_CORE_IMAGE", "slmesh-core:guard-deberta-3")
+CORE_CPUS = int(os.environ.get("E2E_CORE_CPUS", "2"))
 EXPECTED_VERSION = "guard-deberta-3"
 COMPOSE = ["docker", "compose", "-p", "e2ereal", "-f", "docker-compose.yml", "-f", "docker-compose.real.yml",
            "-f", "docker-compose.e2e.yml"]
@@ -57,9 +58,9 @@ def meta(policies: list[str]) -> dict[str, Any]:
     return {
         "recorded_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "guard_commit": sh(["git", "rev-parse", "HEAD"], ROOT), "guard_dirty": bool(sh(["git", "status", "--porcelain"], ROOT)),
-        "core_commit": sh(["git", "rev-parse", "HEAD"], CORE_REPO), "core_repo": "github.com/vsingh45/slmesh-core (main = guard-engine)",
+        "core_commit": sh(["git", "rev-parse", "HEAD"], CORE_REPO), "core_repo": "github.com/vsingh45/slmesh-core",
         "core_health": core_health(), "core_image": CORE_IMAGE, "core_image_id": img(CORE_IMAGE),
-        "gateway_image_id": img("e2ereal-gateway"), "cpu_limit_core": 2,
+        "gateway_image_id": img("e2ereal-gateway"), "cpu_limit_core": CORE_CPUS,
         "policy_sha256": {p: sha(ROOT / p) for p in policies},
         "machine": {"platform": platform.platform(), "cpu": sh(["sysctl", "-n", "machdep.cpu.brand_string"]),
                     "ram_bytes": sh(["sysctl", "-n", "hw.memsize"]), "docker": sh(["docker", "info", "--format", "{{.ServerVersion}} {{.NCPU}}cpus"]),

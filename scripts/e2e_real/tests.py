@@ -22,10 +22,11 @@ from pathlib import Path
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from scripts.e2e_real.common import (
+from scripts.e2e_real.common import (  # noqa: E402
     CORE,
     DATA,
     GW,
+    RESULTS,
     ROOT,
     SERVICE_TOKEN,
     Workspace,
@@ -118,7 +119,8 @@ def up() -> None:
 # ---- T1 ------------------------------------------------------------------------------------------
 
 def t1() -> None:
-    junit = ROOT / "results" / "e2e" / "t1-junit.xml"
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    junit = RESULTS / "t1-junit.xml"
     env = {"CONTRACT_TARGET": CORE, "CONTRACT_TOKEN": SERVICE_TOKEN}
     import os
     p = subprocess.run([sys.executable, "-m", "pytest", "tests/contract", "-v", "-rA", f"--junitxml={junit}", "-p", "no:cacheprovider"],
@@ -271,7 +273,7 @@ def luhn(s: str) -> bool:
 
 
 def t4() -> None:
-    base = json.loads((ROOT / "results/e2e/t3.json").read_text())
+    base = json.loads((RESULTS / "t3.json").read_text())
     import os
     tap = Path(os.environ["E2E_MOUNT"]) / "tap" / "core-requests.jsonl"
     tap.parent.mkdir(parents=True, exist_ok=True)

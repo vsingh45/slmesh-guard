@@ -105,7 +105,11 @@ database address with the password hidden.
 
 ## Sizing notes
 
-The wrapper adds a few milliseconds (see PLAN.md load-test results). The GPU decides latency: core's small model runs
-on every escalated check, the big model only within each workspace's daily cap (`escalation_daily_cap`).
+**Core's CPUs decide throughput.** The image runs on CPU. It runs one model check per 2 CPUs at a time and answers 503 when
+a check cannot start before its deadline; Guard then applies the workspace's fail mode. Measured on an M1 Pro (Docker,
+2 CPUs): about 10 checks per second for 1,000-character texts at about 100 ms each. A proxied agent request makes about
+three checks. `SLMESH_CPUS` sets the limit. On 6 CPUs, `SLMESH_THREADS=1` with `SLMESH_SLOTS=6` gave about 27 checks per
+second, but each long check then takes about 190 ms, close to the 230 ms at which Guard gives up. Measure on your own hardware.
+The wrapper itself adds a few milliseconds (see PLAN.md load-test results).
 Scale the gateway by adding replicas behind Caddy or a load balancer; they share Postgres and Redis (rate limits are shared).
 The worker should run as exactly one instance.

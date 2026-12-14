@@ -3,11 +3,10 @@
 #   docker compose -p e2ereal -f docker-compose.yml -f docker-compose.real.yml -f docker-compose.e2e.yml up -d --wait
 services:
   slmesh-core:
-    image: slmesh-core:guard-deberta-3
+    image: ${E2E_CORE_IMAGE:-slmesh-core:guard-deberta-3}
     build: !reset null
     pull_policy: never
-    cpus: 2
-    deploy: !reset null
+    cpus: ${E2E_CORE_CPUS:-2}
   gateway:
     environment:
       OPENAI_BASE_URL: http://fake-upstream:8200

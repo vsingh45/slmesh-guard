@@ -6,7 +6,9 @@ services:
     image: slmesh-core
     build: !reset null
     pull_policy: missing
-    deploy:
-      resources:
-        reservations:
-          devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
+    # The image runs on CPU. More CPUs mean more checks per second: core runs one model check per 2 CPUs at a time and
+    # answers 503 (Guard applies the fail mode) rather than queue work that would miss its deadline. See docs/DEPLOY.md.
+    cpus: ${SLMESH_CPUS:-2}
+    environment:
+      SLMESH_THREADS: ${SLMESH_THREADS:-}   # threads per model check (default 2)
+      SLMESH_SLOTS: ${SLMESH_SLOTS:-}       # model checks at once (default CPUs / threads)
