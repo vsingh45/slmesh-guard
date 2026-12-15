@@ -24,7 +24,7 @@ DATA = Path(os.environ.get("E2E_DATA", "/private/tmp/claude-501/s/106771402098/s
 CORE_REPO = Path.home() / "slmesh-work" / "main-copy"
 CORE_IMAGE = os.environ.get("E2E_CORE_IMAGE", "slmesh-core:guard-deberta-3")
 CORE_CPUS = int(os.environ.get("E2E_CORE_CPUS", "2"))
-EXPECTED_VERSION = "guard-deberta-3"
+EXPECTED_VERSION = os.environ.get("E2E_CORE_VERSION", "guard-deberta-3")
 COMPOSE = ["docker", "compose", "-p", "e2ereal", "-f", "docker-compose.yml", "-f", "docker-compose.real.yml",
            "-f", "docker-compose.e2e.yml"]
 PASSWORD = "e2e-password-123"

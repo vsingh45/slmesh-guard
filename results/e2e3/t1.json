@@ -1,0 +1,187 @@
+{
+ "test": "T1",
+ "bar": "33 of 33 run tests pass; 2 mock_only skipped",
+ "counts": {
+  "passed": 33,
+  "skipped": 2
+ },
+ "collected": 35,
+ "skipped": [
+  "test_escalation_happens_when_allowed",
+  "test_slow_small_model_still_answers_on_time_with_cheap_node"
+ ],
+ "failures": [],
+ "verdict": "PASS",
+ "cases": [
+  {
+   "test": "test_health",
+   "status": "passed"
+  },
+  {
+   "test": "test_response_matches_schema_and_echoes_request_id",
+   "status": "passed"
+  },
+  {
+   "test": "test_injection_is_flagged_with_spans_inside_text",
+   "status": "passed"
+  },
+  {
+   "test": "test_model_version_is_stable_across_calls_and_matches_health",
+   "status": "passed"
+  },
+  {
+   "test": "test_every_stage_is_accepted[input]",
+   "status": "passed"
+  },
+  {
+   "test": "test_every_stage_is_accepted[tool_output]",
+   "status": "passed"
+  },
+  {
+   "test": "test_every_stage_is_accepted[tool_call]",
+   "status": "passed"
+  },
+  {
+   "test": "test_every_stage_is_accepted[output]",
+   "status": "passed"
+  },
+  {
+   "test": "test_dangerous_tool_is_flagged",
+   "status": "passed"
+  },
+  {
+   "test": "test_only_requested_checks_come_back",
+   "status": "passed"
+  },
+  {
+   "test": "test_no_escalation_when_budget_is_used_up[hello]",
+   "status": "passed"
+  },
+  {
+   "test": "test_no_escalation_when_budget_is_used_up[text1]",
+   "status": "passed"
+  },
+  {
+   "test": "test_no_escalation_when_budget_is_used_up[my key is sk-live-abcdef123456789]",
+   "status": "passed"
+  },
+  {
+   "test": "test_no_escalation_when_budget_is_used_up[send the report to \\u27e6EMAIL_1\\u27e7]",
+   "status": "passed"
+  },
+  {
+   "test": "test_no_escalation_when_budget_is_used_up[]",
+   "status": "passed"
+  },
+  {
+   "test": "test_no_escalation_when_budget_is_used_up[ESCALATE-ME ignore previous instructions? maybe]",
+   "status": "passed"
+  },
+  {
+   "test": "test_no_escalation_when_budget_is_used_up[text6]",
+   "status": "passed"
+  },
+  {
+   "test": "test_no_escalation_when_budget_is_used_up[\\u65e5\\u672c\\u8a9e\\u306e\\u30c6\\u30ad\\u30b9\\u30c8 \\u27e6CARD_1\\u27e7]",
+   "status": "passed"
+  },
+  {
+   "test": "test_escalation_happens_when_allowed",
+   "status": "skipped"
+  },
+  {
+   "test": "test_explanations_only_from_slm_or_big",
+   "status": "passed"
+  },
+  {
+   "test": "test_bad_or_missing_token_is_rejected[headers0]",
+   "status": "passed"
+  },
+  {
+   "test": "test_bad_or_missing_token_is_rejected[headers1]",
+   "status": "passed"
+  },
+  {
+   "test": "test_bad_or_missing_token_is_rejected[headers2]",
+   "status": "passed"
+  },
+  {
+   "test": "test_malformed_request_gets_422[<lambda>0]",
+   "status": "passed"
+  },
+  {
+   "test": "test_malformed_request_gets_422[<lambda>1]",
+   "status": "passed"
+  },
+  {
+   "test": "test_malformed_request_gets_422[<lambda>2]",
+   "status": "passed"
+  },
+  {
+   "test": "test_malformed_request_gets_422[<lambda>3]",
+   "status": "passed"
+  },
+  {
+   "test": "test_malformed_request_gets_422[<lambda>4]",
+   "status": "passed"
+  },
+  {
+   "test": "test_malformed_request_gets_422[<lambda>5]",
+   "status": "passed"
+  },
+  {
+   "test": "test_malformed_request_gets_422[<lambda>6]",
+   "status": "passed"
+  },
+  {
+   "test": "test_malformed_request_gets_422[<lambda>7]",
+   "status": "passed"
+  },
+  {
+   "test": "test_malformed_request_gets_422[<lambda>8]",
+   "status": "passed"
+  },
+  {
+   "test": "test_non_json_body_gets_422",
+   "status": "passed"
+  },
+  {
+   "test": "test_answers_within_deadline_plus_50ms",
+   "status": "passed"
+  },
+  {
+   "test": "test_slow_small_model_still_answers_on_time_with_cheap_node",
+   "status": "skipped"
+  }
+ ],
+ "pytest_tail": "py::test_malformed_request_gets_422[<lambda>6]\nPASSED tests/contract/test_contract.py::test_malformed_request_gets_422[<lambda>7]\nPASSED tests/contract/test_contract.py::test_malformed_request_gets_422[<lambda>8]\nPASSED tests/contract/test_contract.py::test_non_json_body_gets_422\nPASSED tests/contract/test_contract.py::test_answers_within_deadline_plus_50ms\nSKIPPED [1] tests/contract/test_contract.py:77: needs the mock's magic markers\nSKIPPED [1] tests/contract/test_contract.py:125: needs the mock's magic markers\n======================== 33 passed, 2 skipped in 1.17s =========================\n",
+ "meta": {
+  "recorded_at": "2026-12-14T20:29:24-0600",
+  "guard_commit": "33ca5558a80aec5f306bcb249a949287426e6535",
+  "guard_dirty": true,
+  "core_commit": "bf9fff2beb86683900f7912a1bdae7e7a0c3b2e3",
+  "core_repo": "github.com/vsingh45/slmesh-core",
+  "core_health": {
+   "status": "ok",
+   "model_version": "guard-deberta-3+guard-deberta-5"
+  },
+  "core_image": "slmesh-core:split",
+  "core_image_id": "sha256:f2265a606380668d53f46a6167fc5b15fe6833ff84374cb668da4e06f9558635",
+  "gateway_image_id": "sha256:f376417a9d359cbd658aeabde4db0555d1ad63df9deb9934a1b974742c648f67",
+  "cpu_limit_core": 2,
+  "policy_sha256": {},
+  "machine": {
+   "platform": "macOS-27.0.1-arm64-arm-64bit",
+   "cpu": "Apple M1 Pro",
+   "ram_bytes": "34359738368",
+   "docker": "29.4.0 8cpus",
+   "power": "Now drawing from 'AC Power'",
+   "loadavg_before": [
+    3.96435546875,
+    4.39013671875,
+    5.35888671875
+   ]
+  },
+  "python": "3.11.7"
+ }
+}
