@@ -54,6 +54,25 @@ def test_risky_refund_is_held_then_allowed_after_approval(make, upstream):
     assert "tool_calls" not in r3.json()["choices"][0]["message"]  # an approval works once
 
 
+def test_approval_does_not_cover_different_arguments(make, upstream):
+    client, _, _ = make(upstream, "policies/example-acme.yaml")
+    held = {"id": "c9", "type": "function", "function": {"name": "refund_order",
+                                                         "arguments": json.dumps({"order": 8812, "amount": 4800})}}
+    other = {"id": "c10", "type": "function", "function": {"name": "refund_order",
+                                                           "arguments": json.dumps({"order": 8812, "amount": 48000})}}
+    body = {"model": "gpt-test", "messages": [{"role": "user", "content": "Handle the refund email"}]}
+    upstream.reply = openai_reply(None, [held])
+    client.post("/v1/chat/completions", json=body)
+    hold_id = client.get("/v1/holds").json()[0]["id"]
+    client.post(f"/v1/holds/{hold_id}/approve")
+    upstream.reply = openai_reply(None, [other])  # same tool, other amount: the approval must not apply
+    r = client.post("/v1/chat/completions", json=body, headers={"X-Guard-Approved-Hold": hold_id})
+    assert "tool_calls" not in r.json()["choices"][0]["message"]
+    upstream.reply = openai_reply(None, [held])  # the approved call still works once
+    r = client.post("/v1/chat/completions", json=body, headers={"X-Guard-Approved-Hold": hold_id})
+    assert r.json()["choices"][0]["message"]["tool_calls"][0]["function"]["name"] == "refund_order"
+
+
 def test_blocked_input_never_reaches_the_provider(make, upstream):
     client, _, _ = make(upstream, "policies/example-acme.yaml")
     r = client.post("/v1/chat/completions", json={"model": "m", "messages": [

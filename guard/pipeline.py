@@ -88,11 +88,14 @@ class Guard:
 
         decision.node = decided_by(decision, result)
 
-        # A person approved this exact tool earlier: let it through once.
+        # A person approved this exact call (tool and arguments) earlier: let it through once.
+        # A hold made before arguments were recorded has no digest and is never matched.
         if decision.action == Action.HOLD and tool is not None:
             for hid in list(ctx.approved_holds):
                 hold = self.store.get_hold(ctx.tenant_id, hid)
-                if hold and hold["tool_name"] == tool.name and self.store.consume_hold(ctx.tenant_id, hid):
+                if hold and hold["tool_name"] == tool.name \
+                        and hold.get("args_digest") == self.store.args_digest(hid, tool.arguments) \
+                        and self.store.consume_hold(ctx.tenant_id, hid):
                     ctx.approved_holds.remove(hid)
                     decision.action = Action.ALLOW
                     decision.reasons.append(f"approved by a person (hold {hid})")
@@ -129,7 +132,8 @@ class Guard:
             tool_name=tool.name if tool else None, tool_args=masked_tool.arguments if masked_tool else None)
         if decision.action == Action.HOLD and tool is not None:
             decision.hold_id = await asyncio.to_thread(self.store.add_hold, ctx.tenant_id, decision.event_id, ctx.request_id, tool.name,
-                                                   masked_tool.arguments if masked_tool else {}, decision.reasons)
+                                                   masked_tool.arguments if masked_tool else {}, decision.reasons,
+                                                   tool.arguments)
         ctx.decisions.append(decision)
         return StageResult(decision=decision, text=out_text)
 
