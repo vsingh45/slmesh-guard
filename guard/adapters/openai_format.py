@@ -37,7 +37,13 @@ async def guard_request(guard: Guard, ctx: RequestContext, body: dict) -> tuple[
     messages = body.get("messages", [])
     tool_names = {tc.get("id"): tc.get("function", {}).get("name", "tool")
                   for m in messages if m.get("role") == "assistant" for tc in (m.get("tool_calls") or [])}
-    for i in new_messages(messages):
+    new = new_messages(messages)
+    for i, old in enumerate(messages):  # the agent resends its history with the original tool outputs
+        if old.get("role") == "tool" and i not in new:
+            sent = guard.recall(ctx, _text_of(old.get("content")))
+            if sent is not None:
+                _set_text(old, sent)
+    for i in new:
         msg = messages[i]
         text = _text_of(msg.get("content"))
         if not text:
@@ -50,10 +56,9 @@ async def guard_request(guard: Guard, ctx: RequestContext, body: dict) -> tuple[
         else:
             name = tool_names.get(msg.get("tool_call_id"), "tool")
             res = await guard.check(ctx, Stage.TOOL_OUTPUT, text)
-            if res.decision.action == Action.BLOCK:
-                _set_text(msg, notice(res.decision, f"output of {name}"))
-            else:
-                _set_text(msg, res.text)
+            sent = notice(res.decision, f"output of {name}") if res.decision.action == Action.BLOCK else res.text
+            guard.remember(ctx, text, sent)
+            _set_text(msg, sent)
     return body, None
 
 
