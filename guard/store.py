@@ -247,12 +247,19 @@ class Store:
 
     # ---- holds ---------------------------------------------------------------
 
+    @staticmethod
+    def args_digest(hold_id: str, arguments: dict | None) -> str:
+        """Digest of the exact arguments, salted with the hold id so equal arguments in two holds give different digests."""
+        canon = json.dumps(arguments or {}, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+        return hashlib.sha256((hold_id + "\n" + canon).encode()).hexdigest()
+
     def add_hold(self, tenant_id: str, event_id: str, request_id: str, tool_name: str,
-                 tool_args_masked: dict, reasons: list[str]) -> str:
+                 tool_args_masked: dict, reasons: list[str], tool_args: dict | None = None) -> str:
         hid = new_id("hold")
-        self._exec("INSERT INTO holds (id,tenant_id,event_id,request_id,tool_name,tool_args_masked,reasons,status,created_at)"
-                   " VALUES (?,?,?,?,?,?,?,'pending',?)",
-                   (hid, tenant_id, event_id, request_id, tool_name, json.dumps(tool_args_masked), json.dumps(reasons), now()))
+        self._exec("INSERT INTO holds (id,tenant_id,event_id,request_id,tool_name,tool_args_masked,reasons,status,created_at,args_digest)"
+                   " VALUES (?,?,?,?,?,?,?,'pending',?,?)",
+                   (hid, tenant_id, event_id, request_id, tool_name, json.dumps(tool_args_masked), json.dumps(reasons), now(),
+                    self.args_digest(hid, tool_args)))
         return hid
 
     def list_holds(self, tenant_id: str, status: str = "pending") -> list[dict[str, Any]]:
