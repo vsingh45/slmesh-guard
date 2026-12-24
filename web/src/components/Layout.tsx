@@ -8,7 +8,7 @@ type Link = readonly [to: string, label: string, icon: IconName, min?: "reviewer
 const groups: ReadonlyArray<readonly [string, ReadonlyArray<Link>]> = [
   ["Monitor", [["/", "Today", "home"], ["/overview", "Charts", "chart"], ["/trace", "Agent trace", "trace"], ["/ask", "Ask the guard", "chat"]]],
   ["Act", [["/approvals", "Approvals", "check"], ["/inbox", "Ops inbox", "inbox"], ["/redteam", "Attack my agent", "target"], ["/labels", "Labeling", "tag"]]],
-  ["Manage", [["/policies", "Policies", "rules"], ["/setup", "Setup", "gear", "owner"], ["/team", "Team", "team", "owner"], ["/audit", "Audit log", "log", "owner"], ["/data", "Data & privacy", "lock", "owner"]]],
+  ["Manage", [["/policies", "Policies", "rules"], ["/model", "Model", "shield", "owner"], ["/setup", "Setup", "gear", "owner"], ["/team", "Team", "team", "owner"], ["/audit", "Audit log", "log", "owner"], ["/data", "Data & privacy", "lock", "owner"]]],
 ];
 
 export function Layout() {

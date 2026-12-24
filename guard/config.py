@@ -17,6 +17,8 @@ class Settings:
     api_key_role: str = "agent"         # what an API key may do: "agent" = proxy only (recommended); "owner" = v0.x behaviour, keys can manage the workspace
     stream_mode: str = "live"            # "live" = checked token stream; "replay" = check the whole reply, then replay it
 
+    model_admin_workspace: str | None = None  # owners of this workspace may retrain and release the model; unset → nobody
+
     @classmethod
     def from_env(cls) -> Settings:
         e = os.environ.get
@@ -31,4 +33,5 @@ class Settings:
             upstream_timeout_s=float(e("UPSTREAM_TIMEOUT_S", "120")),
             stream_mode=e("GUARD_STREAM_MODE", "live"),
             api_key_role=e("GUARD_API_KEY_ROLE", "agent"),
+            model_admin_workspace=e("GUARD_MODEL_ADMIN_WORKSPACE") or None,
         )

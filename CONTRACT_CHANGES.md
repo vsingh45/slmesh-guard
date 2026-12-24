@@ -14,3 +14,7 @@ None are blocking. Each needs your OK, and the core's builder, before anything m
    the same tool through once. It now lets through only a call with the same arguments as the held one (a salted digest of the
    exact arguments is stored with the hold, migration 0006). Holds made before this change have no digest and cannot be used:
    the agent's call is held again. Core and CONTRACT.md are not affected; this is gateway behaviour only.
+
+5. **Retraining on an admin's click (2026-12-24, author asked).** New dashboard endpoints `GET /v1/models`, `POST /v1/models/train`
+   and `POST /v1/models/{id}/release|rollback`, table `model_jobs` (migration 0007) and `guard/trainer.py`, which runs core's
+   `research/guard/adapt.py`. Core and CONTRACT.md are not changed.

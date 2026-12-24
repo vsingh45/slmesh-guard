@@ -19,6 +19,12 @@ export interface ModelCard {
 }
 export interface Hold { id: string; event_id: string; request_id: string; tool_name: string; tool_args_masked: Record<string, unknown>; reasons: string[]; status: string; created_at: string; decided_by: string | null }
 export interface Label { id: string; event_id: string; stage: Stage; check_name: string | null; text: string; label: "safe" | "risk"; source: string; status: string; created_at: string; reviewed_by: string | null }
+export interface ModelJob {
+  id: string; stage: "text" | "tool_call"; status: "requested" | "training" | "ready" | "rejected" | "failed" | "release_requested" | "live" | "retired" | "rollback_requested" | "rolled_back";
+  labels_used: number; labels_skipped: number; version: string | null; note: string | null; requested_by: string; requested_at: string; released_by: string | null; released_at: string | null;
+  result: null | { verdict: string; failed: string[]; before: { caught: number; false_alarms: number } | null; after: { caught: number; false_alarms: number } | null };
+}
+export interface ModelsView { live_version: string | null; jobs: ModelJob[]; labels: Record<"text" | "tool_call", { usable: number; skipped_cut: number }> }
 export interface KeyRow { prefix: string; created_at: string; revoked: boolean }
 export interface RequestRow { request_id: string; agent: string | null; started_at: string; checks: number; worst_action: Action }
 

@@ -9,6 +9,7 @@ import { Ask } from "./pages/Ask";
 import { Inbox } from "./pages/Inbox";
 import { RedTeam } from "./pages/RedTeam";
 import { Labels } from "./pages/Labels";
+import { Models } from "./pages/Models";
 import { Login } from "./pages/Login";
 import { Overview } from "./pages/Overview";
 import { Today } from "./pages/Today";
@@ -32,6 +33,7 @@ export function App() {
         <Route path="redteam" element={<RedTeam />} />
         <Route path="ask" element={<Ask />} />
         <Route path="labels" element={<Labels />} />
+        <Route path="model" element={<Models />} />
         <Route path="policies" element={<Policies />} />
         <Route path="setup" element={<Setup />} />
         <Route path="team" element={<Team />} />

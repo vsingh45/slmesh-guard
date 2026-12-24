@@ -58,11 +58,13 @@ def new_store() -> Store:
     return Store(f"{url}{'&' if '?' in url else '?'}options=-csearch_path%3D{schema}")
 
 
-def make_client(upstream: FakeUpstream, policy_path: str | None = None, backend=None, opt_in: bool = False, vault=None, **settings):
+def make_client(upstream: FakeUpstream, policy_path: str | None = None, backend=None, opt_in: bool = False, vault=None, model_admin: bool = False, **settings):
     store = new_store()
     policy = (ROOT / policy_path).read_text() if policy_path else ""
     tid = store.create_tenant("Test", policy, training_opt_in=opt_in)
     key = store.create_api_key(tid)
+    if model_admin:
+        settings["model_admin_workspace"] = tid
     app = create_app(Settings(db_path=":memory:", admin_token="admin-secret", **{"api_key_role": "owner", **settings}), backend=backend or LocalRulesBackend(),
                      upstream_client=httpx.AsyncClient(transport=httpx.MockTransport(upstream.handler)), store=store,
                      vault=vault or KeyVault(EnvWrapper(generate_master_key())))

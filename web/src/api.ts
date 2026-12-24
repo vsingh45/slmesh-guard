@@ -1,4 +1,4 @@
-import type { Today, Answer, AuditRow, DataSettings, Me, Member, ProviderKeys, DemoInfo, Job, Proposal, RedTeamRun, DemoRun, GuardEvent, Hold, KeyRow, Label, ModelCard, Preview, Range, RequestRow, Stats, Validation } from "./types";
+import type { Today, Answer, AuditRow, DataSettings, Me, Member, ProviderKeys, DemoInfo, Job, Proposal, RedTeamRun, DemoRun, GuardEvent, Hold, KeyRow, Label, ModelCard, ModelsView, Preview, Range, RequestRow, Stats, Validation } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -51,6 +51,9 @@ export const api = {
   decideHold: (id: string, d: "approve" | "reject") => call<{ status: string; retry_with_header: Record<string, string> | null }>("POST", `/v1/holds/${id}/${d}`),
   labels: (status = "pending") => call<Label[]>("GET", `/v1/labels${q({ status })}`),
   reviewLabel: (id: string, d: "approve" | "reject") => call<{ status: string }>("POST", `/v1/labels/${id}/${d}`),
+  models: () => call<ModelsView>("GET", "/v1/models"),
+  trainModel: () => call<{ status: string }>("POST", "/v1/models/train"),
+  changeModel: (id: string, action: "release" | "rollback") => call<{ status: string }>("POST", `/v1/models/${id}/${action}`),
   policyYaml: () => call<{ yaml: string; is_default: boolean }>("GET", "/v1/policy/yaml"),
   validate: (yaml: string) => call<Validation>("POST", "/v1/policy/validate", yaml, true),
   build: (sentence: string, base_yaml: string) => call<{ yaml: string; summary: string }>("POST", "/v1/policy/build", { sentence, base_yaml }),

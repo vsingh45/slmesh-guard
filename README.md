@@ -87,11 +87,20 @@ approves it (`POST /v1/holds/{id}/approve`), and the agent retries with
 ## Safety choices, and where they come from
 
 - **Cost cap on escalation** (`escalation_daily_cap`): trigger text raised cost by 704% in S3.
-- **No automatic retraining from feedback**: labels need a person's approval, and only
-  tenants that opted in are exported. S1 shipped a harmful version even with all defences on.
+- **No automatic retraining from feedback**: labels need a person's approval, only
+  tenants that opted in are used, and training and release each need an admin's click (see *Retraining from false alarms*).
+  S1 shipped a harmful version even with all defences on.
 - **Names masked in logs** via SLMesh `name` spans: S5 leaked 84 of 84 names without a cue.
 - **Probabilities, not stated confidence**: RQ1 found verbalised confidence near chance.
 - **Fail mode per tenant**: `open` keeps agents running if SLMesh is down; `closed` blocks.
+
+## Retraining from false alarms
+
+The **Model** page lets an admin retrain on approved marks, look at the result, release it and roll it back. Set
+`GUARD_MODEL_ADMIN_WORKSPACE=ten_...` on the gateway: only owners of that workspace may do this, because one model serves every
+workspace. On the machine with SLMesh core and its training packages, run the trainer (`python -m guard.trainer --help`): `init`
+once, then `watch`. Core must serve `GUARD_MODELS_DIR/current` (`slmesh guard --model`), and `GUARD_MODEL_RESTART_CMD` must
+restart it. Marks whose stored text was cut (over 280 characters) are not used.
 
 ## Dashboard
 

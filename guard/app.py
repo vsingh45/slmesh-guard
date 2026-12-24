@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from . import demo as demo_mod
-from . import passwords, policy_tools
+from . import models_admin, passwords, policy_tools
 from .adapters import anthropic_format, openai_format
 from .agents import ask as ask_agent
 from .agents.view import AgentView
@@ -312,6 +312,48 @@ def create_app(settings: Settings | None = None, backend: GuardBackend | None = 
             raise HTTPException(409, "label not found or already reviewed")
         audit(t, f"label.{decision}", label_id)
         return {"label_id": label_id, "status": "approved" if decision == "approve" else "rejected"}
+
+    # ---- retraining: an admin asks, looks at the result, releases or rolls back (guard/models_admin.py) -----------
+
+    def model_admin(request: Request) -> Tenant:
+        """The model is shared by every workspace, so only owners of the one named in the settings may change it."""
+        t = tenant_of(request, "owner")
+        if not settings.model_admin_workspace or t.id != settings.model_admin_workspace:
+            raise HTTPException(403, "model changes are not allowed from this workspace (GUARD_MODEL_ADMIN_WORKSPACE)")
+        return t
+
+    def examples_now() -> dict[str, tuple[list, int]]:
+        labels = store.export_labels()  # approved labels of workspaces that opted in to training
+        return {s: models_admin.training_examples(labels, s) for s in models_admin.STAGES}
+
+    @app.get("/v1/models")
+    async def models(request: Request):
+        model_admin(request)
+        health = await backend_health()
+        return {"live_version": (health or {}).get("model_version"), "jobs": store.model_jobs(),
+                "labels": {s: {"usable": len(rows), "skipped_cut": cut} for s, (rows, cut) in examples_now().items()}}
+
+    @app.post("/v1/models/train")
+    async def train_models(request: Request):
+        t = model_admin(request)
+        if any(j["status"] in models_admin.BUSY for j in store.model_jobs()):
+            raise HTTPException(409, "a training or release is already in progress")
+        jobs = [store.add_model_job(s, t.actor, len(rows), cut) for s, (rows, cut) in examples_now().items() if rows]
+        if not jobs:
+            raise HTTPException(409, "no approved label can be used for training yet")
+        audit(t, "model.train", ",".join(jobs))
+        return {"job_ids": jobs, "status": "requested"}
+
+    @app.post("/v1/models/{job_id}/{action}")
+    async def change_model(request: Request, job_id: str, action: Literal["release", "rollback"]):
+        t = model_admin(request)
+        if any(j["status"] in ("release_requested", "rollback_requested") for j in store.model_jobs()):
+            raise HTTPException(409, "another release or rollback is in progress")
+        before, after = ("ready", "release_requested") if action == "release" else ("live", "rollback_requested")
+        if not store.move_model_job(job_id, before, after, released_by=t.actor):
+            raise HTTPException(409, f"only a {before} model can be {'released' if action == 'release' else 'rolled back'}")
+        audit(t, f"model.{action}", job_id)
+        return {"job_id": job_id, "status": after}
 
     @app.get("/v1/policy")
     async def get_policy(request: Request):

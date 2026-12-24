@@ -20,7 +20,7 @@ export function Labels() {
   return (
     <div className="stack">
       <div className="page-head"><h1>Labeling queue</h1></div>
-      <p className="notice">A person must approve every label before it can be exported for training, and only workspaces that opted in are exported. Nothing here retrains a model by itself.</p>
+      <p className="notice">A person must approve every label before it can be exported for training, and only workspaces that opted in are exported. Nothing here retrains a model by itself: an admin starts training on the Model page.</p>
       <div className="seg" role="group" aria-label="Status">{TABS.map((t) => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)}</button>)}</div>
       <ErrorNote error={labels.error ?? err} />
       {!labels.loading && !list.length && <div className="card"><Empty>No {tab} labels.</Empty></div>}

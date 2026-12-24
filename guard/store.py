@@ -310,7 +310,32 @@ class Store:
         if since:
             sql += " AND l.created_at>=?"
             args = (since,)
-        return self._all(sql + " ORDER BY l.created_at", args)
+        return self._all(sql + " ORDER BY l.created_at, l.id", args)
+
+    # ---- retraining jobs (guard/models_admin.py) -----------------------------
+
+    def add_model_job(self, stage: str, by: str, used: int, skipped: int) -> str:
+        jid = new_id("mdl")
+        self._exec("INSERT INTO model_jobs (id,stage,status,labels_used,labels_skipped,requested_by,requested_at)"
+                   " VALUES (?,?,'requested',?,?,?,?)", (jid, stage, used, skipped, by, now()))
+        return jid
+
+    def model_jobs(self) -> list[dict[str, Any]]:
+        rows = self._all("SELECT * FROM model_jobs ORDER BY requested_at DESC, id DESC")
+        for r in rows:
+            r["result"] = json.loads(r["result"]) if r["result"] else None
+        return rows
+
+    def move_model_job(self, job_id: str, from_status: str, to_status: str, **fields: Any) -> bool:
+        """Change status only if it is still `from_status`, so two clicks or two trainers cannot both act."""
+        allowed = ("version", "result", "note", "released_by", "released_at", "labels_used", "labels_skipped")
+        assert set(fields) <= set(allowed)
+        if "result" in fields:
+            fields["result"] = json.dumps(fields["result"])
+        sets = "".join(f", {k}=?" for k in fields)
+        cur = self._exec(f"UPDATE model_jobs SET status=?{sets} WHERE id=? AND status=?",
+                         (to_status, *fields.values(), job_id, from_status))
+        return cur.rowcount == 1
 
     # ---- escalation budget ---------------------------------------------------
 
