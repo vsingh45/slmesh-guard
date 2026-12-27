@@ -22,6 +22,14 @@ async def guard_request(guard: Guard, ctx: RequestContext, body: dict) -> tuple[
     last_assistant = max((i for i, m in enumerate(messages) if m.get("role") == "assistant"), default=-1)
     tool_names = {b.get("id"): b.get("name", "tool") for m in messages if m.get("role") == "assistant"
                   and isinstance(m.get("content"), list) for b in m["content"] if b.get("type") == "tool_use"}
+    for msg in messages[: last_assistant + 1]:  # the agent resends its history with the original tool outputs
+        if msg.get("role") != "user" or not isinstance(msg.get("content"), list):
+            continue
+        for block in msg["content"]:
+            if block.get("type") == "tool_result":
+                sent = guard.recall(ctx, _block_text(block.get("content")))
+                if sent is not None:
+                    block["content"] = [{"type": "text", "text": sent}]
     for msg in messages[last_assistant + 1:]:
         if msg.get("role") != "user":
             continue
@@ -45,6 +53,7 @@ async def guard_request(guard: Guard, ctx: RequestContext, body: dict) -> tuple[
                 name = tool_names.get(block.get("tool_use_id"), "tool")
                 res = await guard.check(ctx, Stage.TOOL_OUTPUT, text)
                 new = notice(res.decision, f"output of {name}") if res.decision.action == Action.BLOCK else res.text
+                guard.remember(ctx, text, new)
                 block["content"] = [{"type": "text", "text": new}]
     return body, None
 

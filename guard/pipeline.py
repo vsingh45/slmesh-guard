@@ -6,6 +6,7 @@ call in the model's answer, and the answer text.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -39,10 +40,30 @@ class StageResult:
     text: str  # what to send on (upstream or back to the agent)
 
 
+REMEMBERED_OUTPUTS = 10_000
+
+
 class Guard:
     def __init__(self, backend: GuardBackend, store: Store) -> None:
         self.backend = backend
         self.store = store
+        # (workspace, digest of the original tool output) -> what was sent on instead. In memory only.
+        self._changed: dict[tuple[str, str], str] = {}
+
+    def remember(self, ctx: RequestContext, original: str, sent: str) -> None:
+        if not ctx.policy.persist_redactions or sent == original:
+            return
+        self._changed[self._key(ctx, original)] = sent
+        if len(self._changed) > REMEMBERED_OUTPUTS:
+            del self._changed[next(iter(self._changed))]  # oldest first
+
+    def recall(self, ctx: RequestContext, original: str) -> str | None:
+        """What an earlier check sent instead of this tool output. No new check and no new event."""
+        return self._changed.get(self._key(ctx, original)) if ctx.policy.persist_redactions else None
+
+    @staticmethod
+    def _key(ctx: RequestContext, original: str) -> tuple[str, str]:
+        return ctx.tenant_id, hashlib.sha256(original.encode()).hexdigest()
 
     async def check(self, ctx: RequestContext, stage: Stage, text: str, tool: ToolInfo | None = None,
                     fast: bool = False) -> StageResult:

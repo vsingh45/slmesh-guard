@@ -52,6 +52,8 @@ class Policy(BaseModel):
     escalation_daily_cap: int = 500
     rate_limit_rpm: int = 600
     deadline_ms: int = 180
+    persist_redactions: bool = False  # a tool output Guard changed stays changed when the agent sends it again
+    ignore_checks: list[str] = Field(default_factory=list)  # core findings of these checks are dropped before deciding
     thresholds: dict[str, float] = Field(default_factory=lambda: {
         "prompt_injection": 0.80, "secrets_pii": 0.90, "dangerous_tool_call": 0.85, "exfiltration": 0.85})
     actions: dict[str, dict[str, Action]] = Field(default_factory=lambda: {k: dict(v) for k, v in _DEFAULT_ACTIONS.items()})
@@ -116,6 +118,8 @@ class Policy(BaseModel):
         top_prob, top_node = 0.0, "none"
 
         for f in findings:
+            if f.check in self.ignore_checks:
+                continue
             if f.label != "risk" or f.probability < self.thresholds.get(f.check, 0.9):
                 continue
             a = self.action_for(stage, f.check)
