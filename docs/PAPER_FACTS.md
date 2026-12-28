@@ -4,7 +4,8 @@
 
 Written 2026-12-12 from the code on branch `wrapper-v0.2` (commit `3a20a1a`). Everything below was read from the
 repo or measured; anything not measured is marked **NOT MEASURED**. Where this file and `PLAN.md` disagree, this file
-wins (PLAN.md still describes an LLM dashboard agent that was removed on 2026-12-09).
+wins (PLAN.md still describes an LLM dashboard agent that was removed on 2026-12-09). `PLAN.md` was a working plan and was
+removed from `main` on 2026-12-27; it remains in the history.
 
 Companion document: the SLMesh core draft (models, training, detection accuracy). This one covers the **wrapper**.
 

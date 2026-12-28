@@ -116,6 +116,6 @@ three checks. Measured through the whole stack on one M1 Pro whose Docker VM sha
 
 Leave `SLMESH_THREADS` at 2: with 1 thread a long check takes longer than the 180 ms deadline. These numbers are low for
 long text; measure on your own hardware, and expect to need dedicated CPUs.
-The wrapper itself adds a few milliseconds (see PLAN.md load-test results).
+The wrapper itself adds a few milliseconds (see `docs/PAPER_FACTS.md`, section 10.3).
 Scale the gateway by adding replicas behind Caddy or a load balancer; they share Postgres and Redis (rate limits are shared).
 The worker should run as exactly one instance.

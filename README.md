@@ -122,7 +122,7 @@ CONTRACT_TARGET=http://localhost:8000 CONTRACT_TOKEN=$SLMESH_SERVICE_TOKEN pytes
 ```
 
 The mock (`mock_slmesh/`) is for development and tests, not a guard. See `tests/contract/README.md`.
-Postgres and Redis are started but not yet used by the gateway (PLAN.md, Phase 4).
+Postgres and Redis are started but not yet used by the gateway.
 
 ## Configuration added in v0.2
 
@@ -153,3 +153,24 @@ the SLMesh HTTP contract (masking before send, escalation budget, name masking).
 - Provider keys come from a header or an environment variable named per tenant; no key vault yet.
 - Only messages added since the last assistant turn are checked, so the full history is not re-scanned.
 - Dashboard sign-in is a workspace API key held in the browser tab's memory (reload signs out). Real login and roles come in Phase 4.
+
+## Reproducing the paper
+
+Every experiment has a plan committed before its scored run and a results file. The numbers are in `results/` here and
+in `research/guard/results/` of [SLMesh core](https://github.com/vsingh45/slmesh-core), which also holds the detector's
+training and scoring scripts.
+
+| Part of the paper | Plan | Results | How to run |
+|---|---|---|---|
+| Gateway behaviour and unit tests | | `docs/PAPER_FACTS.md` | `pip install -e ".[dev]" && pytest -q`; `cd web && npm install && npm test` |
+| Gateway overhead | | `docs/PAPER_FACTS.md`, section 10.3 | `python scripts/loadtest.py` (needs the mock core running) |
+| End-to-end tests with the real core | `docs/E2E_PREREG.md`, `docs/E2E_PREREG_2.md` | `docs/E2E_RESULTS.md`, `docs/E2E_RESULTS_2.md`, `results/e2e*/` | `docker compose up -d --build`, then `scripts/e2e_compose.sh`, `scripts/e2e_demos.sh`, `scripts/e2e_agents.sh`; `scripts/e2e_real/` |
+| Live agent runs (AgentDojo) | core: `research/guard/LIVE_AGENT_PREREG.md`, `LIVE_COMPONENTS_PREREG.md` | core: `LIVE_AGENT_FACTS.md`, `LIVE_COMPONENTS_FACTS.md` | this gateway with a policy from `policies/e2e/`, driven by core's `research/guard/live_agent.py` and `live_components.py` |
+
+What you need that is not in this repository: the detector's weights (core's `research/guard/weights.py` downloads and
+verifies them), a running SLMesh core (`SLMESH_URL`), and for the live runs Ollama with the agent model and AgentDojo 0.1.35.
+The live runs took about 12 hours per arm on one laptop. The results files name the commit of each repository they used.
+
+## License
+
+MIT, see [`LICENSE`](LICENSE).
